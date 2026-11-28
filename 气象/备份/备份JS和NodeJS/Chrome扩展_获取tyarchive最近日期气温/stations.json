@@ -324,16 +324,16 @@
     "level1": "湖南"
   },
   {
-    "USAF": "51186",
-    "cn_name": "青河",
-    "domes_id": "",
-    "level1": "新疆"
-  },
-  {
     "USAF": "53487",
     "cn_name": "大同",
     "domes_id": "",
     "level1": "山西"
+  },
+  {
+    "USAF": "51186",
+    "cn_name": "青河",
+    "domes_id": "",
+    "level1": "新疆"
   },
   {
     "USAF": "53478",
@@ -534,9 +534,9 @@
     "level1": "山西"
   },
   {
-    "USAF": "53589",
+    "USAF": "",
     "cn_name": "五台山(中台)",
-    "domes_id": "",
+    "domes_id": "53589",
     "level1": "山西"
   },
   {

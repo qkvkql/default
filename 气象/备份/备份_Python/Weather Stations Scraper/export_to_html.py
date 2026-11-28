@@ -51,7 +51,8 @@ def write_into_station_list():
     for i, o in enumerate(station_list): # index before element
         if not o['USAF']:
             continue
-        usaf = str(o['USAF']).strip()
+        raw_usaf = o['USAF']
+        usaf = str(int(raw_usaf)) if isinstance(raw_usaf, float) and raw_usaf.is_integer() else str(raw_usaf).strip()
         station_data = scraped.get(usaf)
         if station_data is None:
             continue
