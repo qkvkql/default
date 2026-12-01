@@ -1097,7 +1097,7 @@ function renderMultiStatTable() {
             const result = (row.stats && row.stats[metric]) || { val: '-', dates: [] };
             const dates = result.dates || [];
             let datesCell = '';
-            if (['ltfi_avg', 'period_avg_tmin_threshold_days', 'period_avg_tmax_threshold_days'].includes(metric) && result.period_count) {
+            if (['ltfi_avg', 'period_avg_tmin_threshold_days', 'period_avg_tmax_threshold_days', 'seasonal_score'].includes(metric) && result.period_count) {
                 datesCell = `(${result.period_count.used}/${result.period_count.total})`;
             } else if (metric === 'boundary_date' && result.boundary_detail) {
                 datesCell = escapeHtml(result.boundary_detail);

@@ -1707,6 +1707,16 @@ def get_multi_stats():
         month_filter, day_filter, period_mode = req.get('month_filter'), req.get('day_filter', '0'), req.get('period')
         hemisphere = req.get('hemisphere', 'north')
         season_name = get_period_season_name(period_mode, hemisphere)
+        try:
+            if not start_date or not end_date:
+                raise ValueError('Both range boundaries are required for expected-day count')
+            selected_start = pd.to_datetime(start_date).normalize()
+            selected_end = pd.to_datetime(end_date).normalize()
+            expected_range_days = (selected_end - selected_start).days + 1
+            if expected_range_days < 1:
+                expected_range_days = None
+        except (TypeError, ValueError):
+            expected_range_days = None
 
         def threshold(key):
             try:
@@ -1795,6 +1805,9 @@ def get_multi_stats():
             if metric == 'seasonal_score':
                 score_data = score_data or data
                 full_frame = pd.concat([score_data[element] for element in ('TMIN', 'TAVG', 'TMAX')], ignore_index=True)
+                valid_range_days = int(full_frame['DATE'].nunique()) if not full_frame.empty else 0
+                if expected_range_days is not None:
+                    period_count = {'used': valid_range_days, 'total': expected_range_days}
                 advanced_stats = calculate_advanced_seasonal_stats(
                     full_frame, season_name, hemisphere, period_mode,
                     cold_hot_month, min_valid_core_days
