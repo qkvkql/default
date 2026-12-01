@@ -261,6 +261,18 @@
                                     t('season.summer') }}</label>
                             </div>
                         </div>
+                        <div class="param-row">
+                            <label for="coldHotCalendarMonth">{{ t('params.cold_hot_calendar_month') }}</label>
+                            <select id="coldHotCalendarMonth">
+                                {% for month_key in ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'] %}
+                                <option value="{{ loop.index }}">{{ t('months.' + month_key) }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="param-row">
+                            <label for="advancedMinDaysInput">{{ t('period_stats.min_days_label') }}</label>
+                            <input type="number" id="advancedMinDaysInput" min="1" max="366" value="60">
+                        </div>
                     </div>
                 </div>
             </div>
@@ -539,7 +551,7 @@
                     const tmax_dir = document.getElementById('tmaxDir').value;
                     const range = getValidTemperatureRangeParams();
 
-                    let url = `/period_stats?station_id=${sid}&source=${ds}&ssod_access_method=${getSsodAccessMethod()}&gsod_access_method=${getGsodAccessMethod()}&start_date=${start}&end_date=${end}&month_filter=${month}&day_filter=${day}&period=${period}&hemisphere=${hemi}`;
+                    let url = `/period_stats?station_id=${sid}&source=${ds}&ssod_access_method=${getSsodAccessMethod()}&gsod_access_method=${getGsodAccessMethod()}&start_date=${start}&end_date=${end}&month_filter=${month}&day_filter=${day}&period=${period}&hemisphere=${hemi}&min_days=${document.getElementById('advancedMinDaysInput').value || 60}`;
                     url += `&tmin_val=${tmin_val}&tmin_dir=${tmin_dir}&tavg_val=${tavg_val}&tavg_dir=${tavg_dir}&tmax_val=${tmax_val}&tmax_dir=${tmax_dir}&valid_temp_low=${encodeURIComponent(range.valid_temp_low)}&valid_temp_high=${encodeURIComponent(range.valid_temp_high)}`;
 
                     window.open(url, '_blank');
@@ -654,6 +666,22 @@
                 <strong>{{ t('multi_station.boundary_date_label') }}</strong>
                 &nbsp;V: <span id="globalBoundaryDateV">-</span>
                 &nbsp;DP: <span id="globalBoundaryDateDP">-</span>
+            </div>
+            <div id="advancedSeasonStats" data-cold-title="{{ t('advanced_stats.cold_title') }}" data-hot-title="{{ t('advanced_stats.hot_title') }}" style="margin-top:10px; padding:10px 12px; background:#f8f9fa; border-radius:5px;">
+                <strong id="advancedSeasonStatsTitle">{{ t('advanced_stats.cold_title') }}</strong>
+                {% for key in ['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'score'] %}
+                <div class="advanced-stat-line">
+                    {% if key in ['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8'] %}
+                    <span id="advanced-label-{{ key }}" data-cold-label="{{ t('advanced_stats.' + key + '_cold') }}" data-hot-label="{{ t('advanced_stats.' + key + '_hot') }}">{{ t('advanced_stats.' + key + '_cold') }}</span>
+                    {% elif key == 'score' %}
+                    <span id="advanced-label-score" data-cold-label="{{ t('advanced_stats.cold_score') }}" data-hot-label="{{ t('advanced_stats.hot_score') }}">{{ t('advanced_stats.cold_score') }}</span>
+                    {% else %}
+                    <span>{{ t('advanced_stats.' + key) }}</span>
+                    {% endif %}
+                    : <span id="advanced-{{ key }}" class="advanced-stat-value">-</span>
+                </div>
+                {% endfor %}
+                <button type="button" class="small-btn" onclick="copyAdvancedItems()">{{ t('advanced_stats.copy_8_items') }}</button>
             </div>
         </div>
 
@@ -906,6 +934,7 @@
                                     <option value="period_avg_tmax_threshold_days">{{ t('statistics.average_tmax_threshold_days_per_period') }}</option>
                                     <option value="ltfi_total">LTFI-Total</option>
                                     <option value="ltfi_avg">LTFI-Avg</option>
+                                    <option value="seasonal_score" data-cold-label="{{ t('advanced_stats.cold_score') }}" data-hot-label="{{ t('advanced_stats.hot_score') }}">{{ t('advanced_stats.cold_score') }}</option>
                                     <option value="boundary_date">Boundary date</option>
                                     <option value="max_days_tmin">{{ t('statistics.max_days_tmin') }}</option>
                                     <option value="max_days_tavg">{{ t('statistics.max_days_tavg') }}</option>
@@ -1016,6 +1045,7 @@
         const CONSECUTIVE_RANGE_TO = "{{ t('params.to') }}";
         const CONSECUTIVE_DAY_LABEL = "{{ t('details_page.day', count=1) }}";
         const CONSECUTIVE_DAYS_LABEL = "{{ t('details_page.days', count=2) }}";
+        const ADVANCED_COPY_SUCCESS = "{{ t('advanced_stats.copy_8_success') }}";
     </script>
     <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>

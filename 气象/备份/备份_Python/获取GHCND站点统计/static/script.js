@@ -241,12 +241,35 @@ document.addEventListener('DOMContentLoaded', () => {
         radio.addEventListener('change', () => {
             syncPeriodColumns();
             decorateMultiStatOptions();
+            updateColdHotCalendarMonthDefault();
+            updateAdvancedStatLabels();
         });
     });
 
     syncPeriodColumns();
+    updateColdHotCalendarMonthDefault();
+    updateAdvancedStatLabels();
     updateDayDropdown(); // Initialize day dropdown on page load
 });
+
+function updateColdHotCalendarMonthDefault() {
+    const monthSelect = document.getElementById('coldHotCalendarMonth');
+    if (!monthSelect) return;
+    const season = document.querySelector('input[name="season"]:checked')?.value || 'winter';
+    const hemisphere = document.querySelector('input[name="hemisphere"]:checked')?.value || 'north';
+    monthSelect.value = (season === 'winter')
+        ? (hemisphere === 'north' ? '1' : '7')
+        : (hemisphere === 'north' ? '7' : '1');
+}
+
+function updateAdvancedStatLabels(season = null) {
+    const selectedSeason = season || document.querySelector('input[name="season"]:checked')?.value || 'winter';
+    const labelSuffix = selectedSeason === 'summer' ? 'hot' : 'cold';
+    ['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'score'].forEach(key => {
+        const label = document.getElementById(`advanced-label-${key}`);
+        if (label) label.textContent = label.dataset[`${labelSuffix}Label`];
+    });
+}
 
 function setXlsxMultiStationControls(disabled) {
     ['multiStationSection', 'multiStationListSection', 'multiStatsSection'].forEach(id => {
@@ -543,6 +566,28 @@ function showToast(message) {
     toast.textContent = message;
     toast.className = "show";
     setTimeout(function () { toast.className = toast.className.replace("show", ""); }, 3000);
+}
+
+function formatHalfUp(value, digits) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    const factor = 10 ** digits;
+    const scaled = Math.abs(number) * factor;
+    const epsilon = Number.EPSILON * Math.max(1, scaled) * 2;
+    const rounded = Math.floor(scaled + 0.5 + epsilon) / factor;
+    return (number < 0 ? -rounded : rounded).toFixed(digits);
+}
+
+async function copyAdvancedItems() {
+    const values = Array.from({ length: 8 }, (_, index) =>
+        document.getElementById(`advanced-i${index + 1}`)?.textContent.trim() || '-'
+    );
+    try {
+        await navigator.clipboard.writeText(values.join('\t'));
+        showToast(ADVANCED_COPY_SUCCESS);
+    } catch (error) {
+        console.error('Failed to copy advanced statistics:', error);
+    }
 }
 
 function updateRecordsList() {
@@ -909,6 +954,11 @@ function decorateMultiStatOptions() {
     if (!select) return;
     const seasonMode = document.querySelector('input[name="season"]:checked')?.value || 'winter';
     Array.from(select.options).forEach(option => {
+        if (option.value === 'seasonal_score') {
+            option.dataset.baseLabel = seasonMode === 'summer' ? option.dataset.hotLabel : option.dataset.coldLabel;
+            option.textContent = option.dataset.baseLabel;
+            return;
+        }
         if (['period_avg_tmin', 'period_avg_tmax'].includes(option.value)) {
             const label = seasonMode === 'summer' ? option.dataset.summerLabel : option.dataset.winterLabel;
             option.dataset.baseLabel = label || option.textContent.trim();
@@ -942,6 +992,10 @@ function decorateMultiStatOptions() {
 
 function getMultiStatAlias(metric, seasonMode = null) {
     seasonMode = seasonMode || document.querySelector('input[name="season"]:checked')?.value || 'winter';
+    if (metric === 'seasonal_score') {
+        const scoreOption = document.querySelector('#multiStatSelect option[value="seasonal_score"]');
+        return seasonMode === 'summer' ? (scoreOption?.dataset.hotLabel || 'Hot Score') : (scoreOption?.dataset.coldLabel || 'Cold Score');
+    }
     if (metric === 'ltfi_total') return 'LTFI-Total';
     if (metric === 'ltfi_avg') return 'LTFI-Avg';
     if (metric === 'boundary_date') return 'BD';
@@ -1073,7 +1127,9 @@ function renderMultiStatTable() {
                     datesCell = `<span class="clickable-date" onclick="event.stopPropagation(); openDateDetails('list', '${dates.join(',')}', '${row.id}')" title="View Details">${dates.join(', ')}</span>`;
                 }
             }
-            return `<td${cls(result.val)}>${result.val}</td><td>${datesCell}</td>`;
+            const formattedValue = metric === 'seasonal_score' && result.val !== '-' && result.val != null
+                ? formatHalfUp(result.val, 5) : result.val;
+            return `<td${cls(formattedValue)}>${formattedValue}</td><td>${datesCell}</td>`;
         }).join('');
         tr.innerHTML = `<td>${row.id}${stationError}</td><td${cls(row.name)}>${row.name}</td><td${cls(row.lat)}>${row.lat}</td><td${cls(row.lon)}>${row.lon}</td><td${cls(row.elev)}>${row.elev}</td><td${cls(row.dist)}>${row.dist}</td>${metricCells}`;
         tbody.appendChild(tr);
@@ -1226,6 +1282,8 @@ async function calcMultiStats() {
         day_filter: document.getElementById('dayFilter').value || '0',
         period: periodMode,
         hemisphere,
+        cold_hot_month: document.getElementById('coldHotCalendarMonth')?.value || (seasonMode === 'winter' ? (hemisphere === 'north' ? '1' : '7') : (hemisphere === 'north' ? '7' : '1')),
+        min_days: document.getElementById('advancedMinDaysInput')?.value || '60',
         tmin_val: document.getElementById('tminVal').value,
         tmin_dir: document.getElementById('tminDir').value,
         tavg_val: document.getElementById('tavgVal').value,
@@ -1472,6 +1530,9 @@ async function fetchData(keepSort = false) {
         day_filter: document.getElementById('dayFilter') ? (document.getElementById('dayFilter').value || '0') : '0',
         period: periodMode,
         hemisphere: hemisphere,
+        season: seasonMode,
+        cold_hot_month: document.getElementById('coldHotCalendarMonth')?.value || (seasonMode === 'winter' ? (hemisphere === 'north' ? '1' : '7') : (hemisphere === 'north' ? '7' : '1')),
+        min_days: document.getElementById('advancedMinDaysInput')?.value || '60',
         sort_by: currentSortBy,
         sort_dir: currentSortDir,
         limit: recordLimit,
@@ -1555,6 +1616,25 @@ async function fetchData(keepSort = false) {
         updateStatRow('tmax', result.stats.TMAX);
         document.getElementById('globalBoundaryDateV').textContent = result.boundary_date?.md || '-';
         document.getElementById('globalBoundaryDateDP').textContent = result.boundary_date?.detail || '-';
+        const advancedStats = result.advanced_stats || {};
+        const advancedBox = document.getElementById('advancedSeasonStats');
+        const advancedTitle = document.getElementById('advancedSeasonStatsTitle');
+        updateAdvancedStatLabels(result.season);
+        if (advancedTitle && advancedBox) {
+            advancedTitle.textContent = result.season === 'summer' ? advancedBox.dataset.hotTitle : advancedBox.dataset.coldTitle;
+        }
+        ['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'score'].forEach(key => {
+            const el = document.getElementById(`advanced-${key}`);
+            if (!el) return;
+            const value = advancedStats[key];
+            if (value === '-' || value == null) {
+                el.textContent = '-';
+                el.classList.remove('copyable');
+            } else {
+                el.textContent = formatHalfUp(value, key === 'score' ? 5 : 1);
+                el.classList.add('copyable');
+            }
+        });
 
         const updateSummaryCell = (id, data) => {
             const el = document.getElementById(id);

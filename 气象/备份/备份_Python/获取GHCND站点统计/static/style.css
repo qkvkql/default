@@ -478,6 +478,19 @@ td {
     text-decoration: underline dotted;
 }
 
+.advanced-stat-line {
+    user-select: none;
+}
+
+.advanced-stat-value {
+    cursor: pointer;
+    user-select: all;
+}
+
+.advanced-stat-value:hover {
+    text-decoration: underline dotted;
+}
+
 th {
     background-color: #f8f9fa;
     color: #333;

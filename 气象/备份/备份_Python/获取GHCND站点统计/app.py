@@ -380,6 +380,134 @@ def get_period_season_name(period_mode, hemisphere='north'):
                 (hemisphere == 'south' and period_mode == 'p2')
     return 'winter' if is_winter else 'summer'
 
+def calculate_advanced_seasonal_stats(records, season, hemisphere, period_mode,
+                                      calendar_month, min_valid_core_days):
+    """Return i1-i8 and the weighted cold/hot score for one station.
+
+    ``records`` must already be clipped to the requested start/end dates and
+    must not have the Month Focus filter applied. The definitions below use
+    pooled daily TAVG values except i3, which first averages each YYYY-MM.
+
+    i1: pooled TAVG in the selected coldest/hottest calendar month.
+    i2: the more extreme period average: winter uses each period's lowest
+        TMIN; summer uses each period's highest TMAX.
+    i4: the other period average: winter uses lowest TMAX; summer uses highest
+        TMIN. Each element/period qualifies independently when it has at least
+        ``min_valid_core_days`` records in the 3-month seasonal core.
+    i3: lowest/highest monthly mean TAVG among individual calendar months.
+    i5: pooled TAVG in the seasonal 3-month core.
+    i6: highest TMAX / lowest TMIN in the selected calendar month.
+    i7: lowest TMIN / highest TMAX in the full requested date span.
+    i8: pooled mean of every TAVG record in the full requested date span.
+
+    Season periods follow Period Stats boundaries: p1 is Jul 16-Jul 15 and
+    p2 is Jan 16-Jan 15. Missing any input item makes the score unavailable.
+    Score formulas are Σ((0 - iN) * weightN) for winter station_0 and
+    Σ((iN - 25) * weightN) for summer station_1. Both seasons use weights
+    [35%, 20%, 15%, 10%, 8%, 5%, 5%, 2%] in i1-i8 order. Since i2 is always
+    the more extreme seasonal-period item, it has the larger weight.
+    """
+    empty_result = {f'i{index}': '-' for index in range(1, 9)}
+    empty_result['score'] = '-'
+    if records is None or records.empty:
+        return empty_result
+
+    is_cold = season == 'winter'
+    core_is_djf = (hemisphere == 'north' and is_cold) or (hemisphere == 'south' and not is_cold)
+    core_months = [12, 1, 2] if core_is_djf else [6, 7, 8]
+    by_element = {
+        element: records[records['ELEMENT'] == element]
+        for element in ('TMIN', 'TAVG', 'TMAX')
+    }
+    tmin_df, tavg_df, tmax_df = by_element['TMIN'], by_element['TAVG'], by_element['TMAX']
+
+    def mean_or_dash(values):
+        values = pd.Series(values).dropna()
+        return float(values.mean()) if not values.empty else '-'
+
+    def extreme_or_dash(values, method):
+        values = pd.Series(values).dropna()
+        if values.empty:
+            return '-'
+        return float(values.min() if method == 'min' else values.max())
+
+    selected_month_avg = tavg_df.loc[tavg_df['DATE'].dt.month == calendar_month, 'DATA_VALUE']
+    monthly_tavg_means = tavg_df.groupby(tavg_df['DATE'].dt.to_period('M'))['DATA_VALUE'].mean()
+    single_month_avg = (
+        float(monthly_tavg_means.min() if is_cold else monthly_tavg_means.max())
+        if not monthly_tavg_means.empty else '-'
+    )
+
+    # Group daily records into Period Stats season-years before finding each
+    # period extreme. Core-day counts are checked separately for TMIN/TMAX.
+    season_records = records.copy()
+    season_records['Season_Year'] = season_records['DATE'].dt.year
+    if period_mode == 'p1':
+        before_period_start = (
+            (season_records['DATE'].dt.month < 7) |
+            ((season_records['DATE'].dt.month == 7) & (season_records['DATE'].dt.day < 16))
+        )
+    else:
+        before_period_start = (
+            (season_records['DATE'].dt.month == 1) & (season_records['DATE'].dt.day < 16)
+        )
+    season_records.loc[before_period_start, 'Season_Year'] -= 1
+
+    period_extrema = {'TMIN': [], 'TMAX': []}
+    for _, period_records in season_records.groupby('Season_Year'):
+        core_records = period_records[period_records['DATE'].dt.month.isin(core_months)]
+        for element in ('TMIN', 'TMAX'):
+            element_core = core_records[core_records['ELEMENT'] == element]
+            if element_core['DATE'].nunique() < min_valid_core_days:
+                continue
+            values = period_records.loc[period_records['ELEMENT'] == element, 'DATA_VALUE'].dropna()
+            if not values.empty:
+                period_extrema[element].append(float(values.min() if is_cold else values.max()))
+
+    core_tavg = tavg_df.loc[tavg_df['DATE'].dt.month.isin(core_months), 'DATA_VALUE']
+    if is_cold:
+        i6 = extreme_or_dash(
+            tmax_df.loc[tmax_df['DATE'].dt.month == calendar_month, 'DATA_VALUE'], 'max'
+        )
+        i7 = extreme_or_dash(tmin_df['DATA_VALUE'], 'min')
+    else:
+        i6 = extreme_or_dash(
+            tmin_df.loc[tmin_df['DATE'].dt.month == calendar_month, 'DATA_VALUE'], 'min'
+        )
+        i7 = extreme_or_dash(tmax_df['DATA_VALUE'], 'max')
+
+    # Keep the item-to-weight mapping explicit to make score changes auditable.
+    i_values = {
+        'i1': mean_or_dash(selected_month_avg),
+        'i2': mean_or_dash(period_extrema['TMIN' if is_cold else 'TMAX']),
+        'i3': single_month_avg,
+        'i4': mean_or_dash(period_extrema['TMAX' if is_cold else 'TMIN']),
+        'i5': mean_or_dash(core_tavg),
+        'i6': i6,
+        'i7': i7,
+        'i8': mean_or_dash(tavg_df['DATA_VALUE']),
+    }
+    result = dict(i_values)
+    weights = {
+        'i1': 0.35,
+        'i2': 0.20,
+        'i3': 0.15,
+        'i4': 0.10,
+        'i5': 0.08, 'i6': 0.05, 'i7': 0.05, 'i8': 0.02,
+    }
+    if all(isinstance(value, (int, float)) and np.isfinite(value) for value in i_values.values()):
+        baseline = 0 if is_cold else 25
+        # Cold items measure distance below the 0 C baseline; hot items measure
+        # distance above 25 C. Item weights and ordering are otherwise shared.
+        direction = -1 if is_cold else 1
+        result['score'] = float(sum(
+            (i_values[item] - baseline) * direction * weight
+            for item, weight in weights.items()
+        ))
+    else:
+        result['score'] = '-'
+    return result
+
 def fetch_and_clean_data(source, station_id, start_date, end_date,
                          valid_temperature_range=None, xlsx_dataset_id=_USE_REQUEST_CONTEXT,
                          ssod_access_method='api', gsod_access_method='api',
@@ -1138,6 +1266,23 @@ def get_data():
         if df.empty:
             return jsonify({'status': 'error', 'message': get_translation('messages.station_data_error')})
 
+        # Advanced cold/hot metrics use the selected date range regardless of
+        # the separate Month Focus filter used by the ordinary index results.
+        advanced_df = df.copy()
+        season_selection = req.get('season', get_period_season_name(period_mode, hemisphere))
+        if season_selection not in ('winter', 'summer'):
+            season_selection = get_period_season_name(period_mode, hemisphere)
+        try:
+            cold_hot_month = int(req.get('cold_hot_month', 1 if season_selection == 'winter' else 7))
+            if not 1 <= cold_hot_month <= 12:
+                cold_hot_month = 1 if season_selection == 'winter' else 7
+        except (TypeError, ValueError):
+            cold_hot_month = 1 if season_selection == 'winter' else 7
+        try:
+            min_valid_core_days = int(req.get('min_days', 60))
+        except (TypeError, ValueError):
+            min_valid_core_days = 60
+
         if month_filter and month_filter != "0":
             if month_filter == "winter_3": df = df[df['DATE'].dt.month.isin([12, 1, 2])]
             elif month_filter == "summer_3": df = df[df['DATE'].dt.month.isin([6, 7, 8])]
@@ -1228,14 +1373,14 @@ def get_data():
             core_tmax_count = count_djf_tmax if period_mode == 'p1' else count_jja_tmax
 
             if is_winter_period:
-                if core_tmin_count >= 60 and min_tmin_obj['val'] != '-':
+                if core_tmin_count >= min_valid_core_days and min_tmin_obj['val'] != '-':
                     list_min_tmin.append(min_tmin_obj['val']); count_used_min_tmin += 1
-                if core_tmax_count >= 60 and min_tmax_obj['val'] != '-':
+                if core_tmax_count >= min_valid_core_days and min_tmax_obj['val'] != '-':
                     list_min_tmax.append(min_tmax_obj['val']); count_used_min_tmax += 1
             else:
-                if core_tmin_count >= 60 and max_tmin_obj['val'] != '-':
+                if core_tmin_count >= min_valid_core_days and max_tmin_obj['val'] != '-':
                     list_max_tmin.append(max_tmin_obj['val']); count_used_max_tmin += 1
-                if core_tmax_count >= 60 and max_tmax_obj['val'] != '-':
+                if core_tmax_count >= min_valid_core_days and max_tmax_obj['val'] != '-':
                     list_max_tmax.append(max_tmax_obj['val']); count_used_max_tmax += 1
             
             # Calculate Counts
@@ -1265,6 +1410,13 @@ def get_data():
             return {'val': avg, 'used': used_count, 'total': count_total}
 
         period_summary = {'avg_min_tmin': get_avg_data(list_min_tmin, count_used_min_tmin), 'avg_min_tmax': get_avg_data(list_min_tmax, count_used_min_tmax), 'avg_max_tmin': get_avg_data(list_max_tmin, count_used_max_tmin), 'avg_max_tmax': get_avg_data(list_max_tmax, count_used_max_tmax)}
+
+        # This copy is taken before Month Focus filters `df`; the documented
+        # helper therefore calculates every advanced item over the date range.
+        advanced_stats = calculate_advanced_seasonal_stats(
+            advanced_df, season_selection, hemisphere, period_mode,
+            cold_hot_month, min_valid_core_days
+        )
 
         # Refactor: Pivot for Record List (One row per Date)
         # We always fetch TMIN, TAVG, TMAX now for the list, ignoring separate element filters for display
@@ -1500,7 +1652,9 @@ def get_data():
             'records': records_list, 
             'monthly_list': monthly_list,
             'multi_stations': multi_stations,
-            'boundary_date': boundary_date_result
+            'boundary_date': boundary_date_result,
+            'advanced_stats': advanced_stats,
+            'season': season_selection
         }
         # Clean NaN values before JSON serialization
         response_data = clean_nan_for_json(response_data)
@@ -1529,6 +1683,7 @@ def get_multi_stats():
             'avg_tmin', 'avg_tavg', 'avg_tmax', 'period_avg_tmin', 'period_avg_tmax',
             'period_avg_tmin_threshold_days', 'period_avg_tmax_threshold_days',
             'ltfi_total', 'ltfi_avg', 'boundary_date',
+            'seasonal_score',
             'max_days_tmin', 'max_days_tavg', 'max_days_tmax',
             'consecutive_days_tmin', 'consecutive_days_tavg', 'consecutive_days_tmax',
             'total_days_tmin', 'total_days_tavg', 'total_days_tmax', 'valid_days_tmin', 'valid_days_tavg', 'valid_days_tmax',
@@ -1578,6 +1733,16 @@ def get_multi_stats():
             boundary_date_threshold = float(req.get('boundary_date_threshold', -40.0))
         except (TypeError, ValueError):
             boundary_date_threshold = -40.0
+        try:
+            cold_hot_month = int(req.get('cold_hot_month', 1 if season_name == 'winter' else 7))
+            if not 1 <= cold_hot_month <= 12:
+                cold_hot_month = 1 if season_name == 'winter' else 7
+        except (TypeError, ValueError):
+            cold_hot_month = 1 if season_name == 'winter' else 7
+        try:
+            min_valid_core_days = int(req.get('min_days', 60))
+        except (TypeError, ValueError):
+            min_valid_core_days = 60
 
         def normalize_station_frame(frame):
             """Enforce the common record schema before any metric uses dates."""
@@ -1623,11 +1788,19 @@ def get_multi_stats():
             all_periods.loc[mask, 'Season_Year'] -= 1
             return int(all_periods['Season_Year'].nunique())
 
-        def calculate_metric(metric, data, boundary_data=None):
+        def calculate_metric(metric, data, boundary_data=None, score_data=None):
             val, dates = '-', []
             period_count = None
             boundary_detail = None
-            if metric in ('ltfi_total', 'ltfi_avg'):
+            if metric == 'seasonal_score':
+                score_data = score_data or data
+                full_frame = pd.concat([score_data[element] for element in ('TMIN', 'TAVG', 'TMAX')], ignore_index=True)
+                advanced_stats = calculate_advanced_seasonal_stats(
+                    full_frame, season_name, hemisphere, period_mode,
+                    cold_hot_month, min_valid_core_days
+                )
+                val = advanced_stats['score']
+            elif metric in ('ltfi_total', 'ltfi_avg'):
                 sub = data['TMIN']
                 period_ltfis = []
                 complete_period_ltfis = []
@@ -1870,6 +2043,9 @@ def get_multi_stats():
                     df = df[df['DATE'] >= pd.to_datetime(start_date)]
                 if end_date:
                     df = df[df['DATE'] <= pd.to_datetime(end_date)]
+                # Retain the date-range-only frame for the shared score helper;
+                # Month Focus below applies only to the other selected metrics.
+                range_df = df.copy()
                 if not df.empty and month_filter and month_filter != '0':
                     if month_filter == 'winter_3': df = df[df['DATE'].dt.month.isin([12, 1, 2])]
                     elif month_filter == 'summer_3': df = df[df['DATE'].dt.month.isin([6, 7, 8])]
@@ -1878,13 +2054,17 @@ def get_multi_stats():
                         if day_filter and day_filter != '0': df = df[df['DATE'].dt.day == int(day_filter)]
                 if df.empty:
                     stats = empty_stats
+                    if 'seasonal_score' in metric_order:
+                        score_data = {elem: range_df[range_df['ELEMENT'] == elem] for elem in ('TMIN', 'TAVG', 'TMAX')}
+                        stats['seasonal_score'] = calculate_metric('seasonal_score', {}, score_data=score_data)
                 else:
                     data = {elem: df[df['ELEMENT'] == elem] for elem in ('TMIN', 'TAVG', 'TMAX')}
+                    score_data = {elem: range_df[range_df['ELEMENT'] == elem] for elem in ('TMIN', 'TAVG', 'TMAX')}
                     boundary_data = {
                         elem: boundary_check_df[boundary_check_df['ELEMENT'] == elem]
                         for elem in ('TMIN', 'TAVG', 'TMAX')
                     }
-                    stats = {m: calculate_metric(m, data, boundary_data) for m in metric_order}
+                    stats = {m: calculate_metric(m, data, boundary_data, score_data) for m in metric_order}
                 return {'id': sid, 'name': name, 'lat': lat, 'lon': lon, 'elev': elev, 'stats': stats}
             except Exception as exc:
                 print(f'Multi Stats station {sid} error: {type(exc).__name__}: {exc}')
