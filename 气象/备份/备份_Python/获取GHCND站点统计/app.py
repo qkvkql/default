@@ -1238,7 +1238,14 @@ def get_data():
         sort_by = req.get('sort_by', 'DATE')
         sort_dir = req.get('sort_dir', 'desc')
         selected_elements = req.get('selected_elements', ['TMIN', 'TAVG', 'TMAX'])
-        record_limit = int(req.get('limit', 5))
+        raw_record_limit = str(req.get('limit', '5')).strip().lower()
+        if raw_record_limit == 'unlimited':
+            record_limit = None
+        else:
+            try:
+                record_limit = max(0, int(raw_record_limit))
+            except (TypeError, ValueError):
+                record_limit = 5
         custom_avg_tmin = req.get('custom_avg_tmin')
         custom_avg_tavg = req.get('custom_avg_tavg')
         custom_avg_tmax = req.get('custom_avg_tmax')
@@ -1448,8 +1455,9 @@ def get_data():
         if target_col in pivoted_df.columns:
             pivoted_df = pivoted_df.sort_values(by=target_col, ascending=is_asc, na_position='last')
         
-        # Limit
-        pivoted_df = pivoted_df.head(record_limit)
+        # Apply the row cap only when the user chose a finite record limit.
+        if record_limit is not None:
+            pivoted_df = pivoted_df.head(record_limit)
         
         # Format Date
         pivoted_df['DATE'] = pivoted_df['DATE'].dt.strftime('%Y-%m-%d')

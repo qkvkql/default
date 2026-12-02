@@ -690,7 +690,7 @@
         <div class="section">
             <div id="recordListSection">
                 <div style="margin-bottom: 10px; border-bottom: 2px solid #007bff; padding-bottom: 5px;">
-                    <h2 style="margin: 0;">{{ t('sections.record_list', limit='<span id="limitLabel">15</span>')|safe }}
+                    <h2 style="margin: 0;">{{ t('sections.record_list', limit='<span id="limitLabel">5</span>')|safe }}
                     </h2>
                 </div>
                 <div>
@@ -704,6 +704,8 @@
                                     <option value="15">15</option>
                                     <option value="50">50</option>
                                     <option value="200">200</option>
+                                    <option value="1000">1000</option>
+                                    <option value="unlimited">{{ t('tables.unlimited') }}</option>
                                 </select>
                                 <button class="small-btn" onclick="updateRecordsList()">{{ t('tables.update_records')
                                     }}</button>
