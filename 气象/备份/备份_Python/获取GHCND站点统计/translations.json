@@ -170,7 +170,9 @@
       "cold_score": "Cold Score",
       "hot_score": "Hot Score",
       "copy_8_items": "Copy 8 Advanced Items",
-      "copy_8_success": "Copied 8 advanced items"
+      "copy_8_success": "Copied 8 advanced items",
+      "copy_result_text": "Copy Advanced Result Text",
+      "copy_result_success": "Copied advanced result text"
     },
     "extreme_temps": {
       "title": "Extreme Temperatures",
@@ -744,8 +746,8 @@
       "summer": "夏季"
     },
     "advanced_stats": {
-      "cold_title": "高级寒冷统计",
-      "hot_title": "高级炎热统计",
+      "cold_title": "高阶寒冷统计",
+      "hot_title": "高阶炎热统计",
       "i1": "所选最冷/最热日历月的月平均气温",
       "i1_cold": "最冷月份均温",
       "i1_hot": "最热月份均温",
@@ -773,8 +775,10 @@
       "score": "寒冷/炎热评分",
       "cold_score": "寒意值",
       "hot_score": "暑意值",
-      "copy_8_items": "复制8项高级统计",
-      "copy_8_success": "已复制8项高级统计"
+      "copy_8_items": "复制8项高阶统计",
+      "copy_8_success": "已复制8项高级统计",
+      "copy_result_text": "复制高阶统计结果文本",
+      "copy_result_success": "已复制高级统计结果文本"
     },
     "extreme_temps": {
       "title": "分日期极端气温",

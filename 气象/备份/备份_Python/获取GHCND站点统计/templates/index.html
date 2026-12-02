@@ -681,7 +681,10 @@
                     : <span id="advanced-{{ key }}" class="advanced-stat-value">-</span>
                 </div>
                 {% endfor %}
-                <button type="button" class="small-btn" onclick="copyAdvancedItems()">{{ t('advanced_stats.copy_8_items') }}</button>
+                <div class="advanced-copy-actions">
+                    <button type="button" class="small-btn" onclick="copyAdvancedItems()">{{ t('advanced_stats.copy_8_items') }}</button>
+                    <button type="button" class="small-btn" onclick="copyAdvancedResultText()">{{ t('advanced_stats.copy_result_text') }}</button>
+                </div>
             </div>
         </div>
 
@@ -1048,6 +1051,7 @@
         const CONSECUTIVE_DAY_LABEL = "{{ t('details_page.day', count=1) }}";
         const CONSECUTIVE_DAYS_LABEL = "{{ t('details_page.days', count=2) }}";
         const ADVANCED_COPY_SUCCESS = "{{ t('advanced_stats.copy_8_success') }}";
+        const ADVANCED_RESULT_COPY_SUCCESS = "{{ t('advanced_stats.copy_result_success') }}";
     </script>
     <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>

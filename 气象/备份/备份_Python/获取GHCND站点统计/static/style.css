@@ -491,6 +491,29 @@ td {
     text-decoration: underline dotted;
 }
 
+.advanced-copy-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.advanced-copy-actions .small-btn {
+    flex: 0 1 auto;
+    width: auto;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 14px;
+}
+
+@media (max-width: 600px) {
+    .advanced-copy-actions .small-btn {
+        flex: 1 1 auto;
+    }
+}
+
 th {
     background-color: #f8f9fa;
     color: #333;

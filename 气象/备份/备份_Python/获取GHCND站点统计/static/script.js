@@ -590,6 +590,44 @@ async function copyAdvancedItems() {
     }
 }
 
+function getSelectedStationNameForCopy() {
+    const stationInput = document.getElementById('stationInput');
+    const stationId = document.getElementById('stationId')?.value.trim() || '';
+    const inputValue = stationInput?.value.trim() || '';
+    const station = stationLookup[inputValue] || stationLookup[stationId];
+    if (station?.name) return String(station.name).trim();
+
+    const stationInfo = document.getElementById('stationInfoDisplay');
+    const stationNameInInfo = stationInfo && stationInfo.style.display !== 'none'
+        ? stationInfo.querySelector('.copyable') : null;
+    if (stationNameInInfo?.textContent.trim()) return stationNameInInfo.textContent.trim();
+
+    const separatorIndex = inputValue.indexOf(' - ');
+    if (separatorIndex >= 0) return inputValue.slice(separatorIndex + 3).trim();
+    return inputValue || stationId || '-';
+}
+
+async function copyAdvancedResultText() {
+    const valueFor = key => document.getElementById(`advanced-${key}`)?.textContent.trim() || '-';
+    const labelFor = key => document.getElementById(`advanced-label-${key}`)?.textContent.trim() || key;
+    const scoreElement = document.getElementById('advanced-score');
+    const preciseScore = scoreElement?.dataset.preciseValue;
+    const scoreValue = preciseScore == null ? '-' : formatHalfUp(preciseScore, 1);
+    const lines = [getSelectedStationNameForCopy()];
+    for (let index = 1; index <= 8; index += 1) {
+        const key = `i${index}`;
+        lines.push(`${labelFor(key)}: ${valueFor(key)}`);
+    }
+    lines.push(`${labelFor('score')}: ${scoreValue}`);
+
+    try {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        showToast(ADVANCED_RESULT_COPY_SUCCESS);
+    } catch (error) {
+        console.error('Failed to copy advanced result text:', error);
+    }
+}
+
 function updateRecordsList() {
     document.getElementById('sortingLoading').classList.remove('hidden');
     const limitVal = document.getElementById('recordLimitSelect').value;
@@ -1630,9 +1668,11 @@ async function fetchData(keepSort = false) {
             if (value === '-' || value == null) {
                 el.textContent = '-';
                 el.classList.remove('copyable');
+                if (key === 'score') delete el.dataset.preciseValue;
             } else {
                 el.textContent = formatHalfUp(value, key === 'score' ? 5 : 1);
                 el.classList.add('copyable');
+                if (key === 'score') el.dataset.preciseValue = String(value);
             }
         });
 
