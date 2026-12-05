@@ -386,20 +386,22 @@ thead {
     border-bottom: 2px solid #555;
 }
 
+#author-cell {
+    text-align: center;
+    vertical-align: middle;
+    border-right: none;
+}
+
 #title-cell {
-    position: relative;
     padding: 14px 4px;
     color: #ffffff;
-    text-align: right;
-    padding-right: 160px;
+    text-align: center;
     font-size: 60px;
     vertical-align: middle;
+    border-left: none;
 }
 
 .author-subtitle {
-    position: absolute;
-    top: 12px;
-    left: 60px;
     font-size: 30px;
     color: #888888;
 }

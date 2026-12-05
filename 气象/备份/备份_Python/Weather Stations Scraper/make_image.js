@@ -1,6 +1,6 @@
 import { array_of_stations_by_different_filters } from './stations_data.js';
 
-const base_title = '冷极大PK';
+const base_title = '冷榜';
 const defaultNameColor = '#7785ac';
 const countryColors = [{ 'country': '蒙古', 'hexCode': '#4cc9f0' }, { 'country': '俄罗斯', 'hexCode': '#aaf683' }, { 'country': '中国', 'hexCode': '#ffffff' }];
 const temperatureRange = [-110, 60];
@@ -29,6 +29,7 @@ const sourceSelect = document.getElementById('data-source');
 const btnLoad = document.getElementById('btn-load');
 const tableBody = document.getElementById('table-body');
 const headerRow = document.getElementById('column-headers');
+const authorCell = document.getElementById('author-cell');
 const titleCell = document.getElementById('title-cell');
 const dateCell = document.getElementById('date-cell');
 const widthInputsContainer = document.getElementById('width-inputs-container');
@@ -159,10 +160,11 @@ function loadDataToTable(sourceKey) {
 
     const columns = Object.keys(data[0]);
 
-    // Adjust Header Row colspans: title spans 5, date spans the rest
-    titleCell.colSpan = 5;
+    // Keep the author and title in separate cells across the first five columns.
+    authorCell.colSpan = 2;
+    titleCell.colSpan = 3;
     dateCell.colSpan = columns.length - 5;
-    titleCell.innerHTML = `<div>${base_title}(℃)</div><div class="author-subtitle" style="text-align: left">作者:<br>@蒙古冷迷</div>`;
+    titleCell.textContent = base_title;
 
     // --- RENDER HEADERS ---
     columns.forEach(colName => {
@@ -838,4 +840,4 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && currentTool) setTool(null);
 });
 
-
+
