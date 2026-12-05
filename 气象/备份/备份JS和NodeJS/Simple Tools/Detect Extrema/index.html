@@ -264,6 +264,29 @@
       font-size: 1rem;
     }
 
+    .distance-fields {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .distance-hint,
+    .distance-result {
+      margin: 12px 0 0;
+      color: #596372;
+      font-size: .9rem;
+    }
+
+    .distance-result output {
+      color: #202631;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 520px) {
+      .distance-fields { grid-template-columns: 1fr; }
+    }
+
     .conversion-list {
       display: grid;
       gap: 12px;
@@ -493,6 +516,22 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <section class="conversion-card" aria-labelledby="distance-title">
+      <h2 id="distance-title">Distance Between Coordinates</h2>
+      <div class="distance-fields">
+        <div class="control-field">
+          <label for="distance-coordinate-one">Coordinate 1 (latitude, tab, longitude)</label>
+          <input id="distance-coordinate-one" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="-33.8688&#9;151.2093" aria-describedby="distance-hint" aria-label="First coordinate, latitude then a tab then longitude">
+        </div>
+        <div class="control-field">
+          <label for="distance-coordinate-two">Coordinate 2 (latitude, tab, longitude)</label>
+          <input id="distance-coordinate-two" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="40.7128&#9;-74.0060" aria-describedby="distance-hint" aria-label="Second coordinate, latitude then a tab then longitude">
+        </div>
+      </div>
+      <p id="distance-hint" class="distance-hint">Enter or paste each coordinate as latitude, a tab, then longitude. Latitude must be −90 to 90 and longitude −180 to 180.</p>
+      <p class="distance-result"><span id="distance-method">Distance (WGS84 Ellipsoid):</span> <output id="distance-output" aria-live="polite">Enter two valid coordinates.</output></p>
     </section>
 
     <details class="conversion-card text-conversion-card">
@@ -771,6 +810,96 @@
     bindConversion("feet-value", "centimeters-from-feet", value => value * 30.48, value => value / 30.48);
     bindConversion("inch-value", "centimeters-from-inch", value => value * 2.54, value => value / 2.54);
     bindConversion("pound-value", "kilogram-from-pound", value => value * 0.45359237, value => value / 0.45359237);
+    const distanceCoordinateInputs = [
+      document.querySelector("#distance-coordinate-one"),
+      document.querySelector("#distance-coordinate-two")
+    ];
+    const distanceOutput = document.querySelector("#distance-output");
+    const distanceMethod = document.querySelector("#distance-method");
+
+    function parseTabCoordinate(value) {
+      const match = value.trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\t([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
+      if (!match) return null;
+      const latitude = Number(match[1]);
+      const longitude = Number(match[2]);
+      if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+      return { latitude, longitude };
+    }
+
+    function wgs84DistanceKm(first, second) {
+      const semiMajorAxis = 6378137;
+      const flattening = 1 / 298.257223563;
+      const semiMinorAxis = (1 - flattening) * semiMajorAxis;
+      const radians = degrees => degrees * Math.PI / 180;
+      const reducedLatitude1 = Math.atan((1 - flattening) * Math.tan(radians(first.latitude)));
+      const reducedLatitude2 = Math.atan((1 - flattening) * Math.tan(radians(second.latitude)));
+      const longitudeDelta = second.longitude - first.longitude;
+      const longitudeDifference = radians(((longitudeDelta + 540) % 360) - 180);
+      let lambda = longitudeDifference;
+      let sigma = 0;
+      let sinSigma = 0;
+      let cosSigma = 0;
+      let cosSquaredAlpha = 0;
+      let cos2SigmaM = 0;
+
+      for (let iteration = 0; iteration < 200; iteration++) {
+        const sinLambda = Math.sin(lambda);
+        const cosLambda = Math.cos(lambda);
+        const firstTerm = Math.cos(reducedLatitude2) * sinLambda;
+        const secondTerm = Math.cos(reducedLatitude1) * Math.sin(reducedLatitude2)
+          - Math.sin(reducedLatitude1) * Math.cos(reducedLatitude2) * cosLambda;
+        sinSigma = Math.hypot(firstTerm, secondTerm);
+        if (sinSigma === 0) return { distanceKm: 0, method: "WGS84 Ellipsoid" };
+        cosSigma = Math.sin(reducedLatitude1) * Math.sin(reducedLatitude2)
+          + Math.cos(reducedLatitude1) * Math.cos(reducedLatitude2) * cosLambda;
+        sigma = Math.atan2(sinSigma, cosSigma);
+        const sinAlpha = Math.cos(reducedLatitude1) * Math.cos(reducedLatitude2) * sinLambda / sinSigma;
+        cosSquaredAlpha = 1 - sinAlpha ** 2;
+        cos2SigmaM = cosSquaredAlpha === 0 ? 0 : cosSigma - 2 * Math.sin(reducedLatitude1)
+          * Math.sin(reducedLatitude2) / cosSquaredAlpha;
+        const coefficient = flattening / 16 * cosSquaredAlpha * (4 + flattening * (4 - 3 * cosSquaredAlpha));
+        const previousLambda = lambda;
+        lambda = longitudeDifference + (1 - coefficient) * flattening * sinAlpha
+          * (sigma + coefficient * sinSigma * (cos2SigmaM + coefficient * cosSigma
+            * (-1 + 2 * cos2SigmaM ** 2)));
+        if (Math.abs(lambda - previousLambda) < 1e-12) {
+          const uSquared = cosSquaredAlpha * (semiMajorAxis ** 2 - semiMinorAxis ** 2) / semiMinorAxis ** 2;
+          const a = 1 + uSquared / 16384 * (4096 + uSquared * (-768 + uSquared * (320 - 175 * uSquared)));
+          const b = uSquared / 1024 * (256 + uSquared * (-128 + uSquared * (74 - 47 * uSquared)));
+          const deltaSigma = b * sinSigma * (cos2SigmaM + b / 4 * (cosSigma * (-1 + 2 * cos2SigmaM ** 2)
+            - b / 6 * cos2SigmaM * (-3 + 4 * sinSigma ** 2) * (-3 + 4 * cos2SigmaM ** 2)));
+          return { distanceKm: semiMinorAxis * a * (sigma - deltaSigma) / 1000, method: "WGS84 Ellipsoid" };
+        }
+      }
+
+      // Vincenty's iteration can fail for nearly antipodal points; use a spherical fallback there.
+      const latitudeDifference = radians(second.latitude - first.latitude);
+      const haversine = Math.sin(latitudeDifference / 2) ** 2
+        + Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude))
+        * Math.sin(longitudeDifference / 2) ** 2;
+      return {
+        distanceKm: 6371.0088 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine)),
+        method: "Spherical fallback"
+      };
+    }
+
+    function updateDistance() {
+      const [first, second] = distanceCoordinateInputs.map(field => parseTabCoordinate(field.value));
+      if (!first || !second) {
+        distanceMethod.textContent = "Distance (WGS84 Ellipsoid):";
+        distanceOutput.value = "Enter two valid coordinates.";
+        distanceOutput.textContent = distanceOutput.value;
+        return;
+      }
+
+      const { distanceKm, method } = wgs84DistanceKm(first, second);
+      distanceMethod.textContent = `Distance (${method}):`;
+      const result = `${distanceKm.toLocaleString(undefined, { maximumFractionDigits: 3 })} km (${(distanceKm * 0.621371192).toLocaleString(undefined, { maximumFractionDigits: 3 })} mi)`;
+      distanceOutput.value = result;
+      distanceOutput.textContent = result;
+    }
+
+    distanceCoordinateInputs.forEach(field => field.addEventListener("input", updateDistance));
     const textConversionInput = document.querySelector("#text-conversion-input");
     const textConversionOutput = document.querySelector("#text-conversion-output");
     const copyStatus = document.querySelector("#copy-status");
