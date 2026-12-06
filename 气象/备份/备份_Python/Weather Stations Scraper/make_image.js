@@ -181,7 +181,7 @@ function loadDataToTable(sourceKey) {
     // --- 数值填色 ---
     data.forEach(row => {
         const tr = document.createElement('tr');
-        columns.forEach((col, index) => {
+        columns.forEach((col) => {
             const td = document.createElement('td');
             td.innerText = row[col];
 
@@ -192,7 +192,7 @@ function loadDataToTable(sourceKey) {
             }
 
             td.classList.add(`col-${col}`);
-            if (index === 1) {
+            if (col === '地点') {
                 td.classList.add('data-td');
                 if (sourceSelect.value === '明星站') {
                     td.classList.add('star-height');
@@ -208,9 +208,9 @@ function loadDataToTable(sourceKey) {
     // 地名、辅助数据填色及文字替换
     let tbodyRows = tableBody.querySelectorAll('tr');
     for (let i = 0; i < tbodyRows.length; i++) {
-        let tds = tbodyRows[i].querySelectorAll('td');
-        let iconTd = tds[0];
-        let nameTd = tds[1];
+        const row = tbodyRows[i];
+        const iconTd = row.querySelector('.col-🌏');
+        const nameTd = row.querySelector('.col-地点');
 
         // Icon column
         iconTd.innerHTML = wrapIcons(whichSource[i]['icon1'] || '');
@@ -219,20 +219,22 @@ function loadDataToTable(sourceKey) {
 
         // Name styling
         const isStar = sourceSelect.value === '明星站';
-        const isSummary = sourceSelect.value === '汇总';
-
-        const prefix = whichSource[i]['prefix'];
+        // export_to_html.py already combines prefix with cn_name for the UI data.
         const cnName = whichSource[i]['cn_name'];
         // Rule 1: Icon visibility - hide for Star, show otherwise
         const icon2 = isStar ? '' : wrapIcons(whichSource[i]['icon2']);
 
         // Use a flex container to allow name text wrapping while keeping icons right-aligned
-        nameTd.innerHTML = `
-            <div class="name-container">
-                <span class="name-text">${cnName}</span>
-                <span class="name-icons">${icon2}</span>
-            </div>
-        `;
+        const nameContainer = document.createElement('div');
+        nameContainer.className = 'name-container';
+        const nameText = document.createElement('span');
+        nameText.className = 'name-text';
+        nameText.textContent = String(cnName ?? '');
+        const nameIcons = document.createElement('span');
+        nameIcons.className = 'name-icons';
+        nameIcons.innerHTML = icon2;
+        nameContainer.append(nameText, nameIcons);
+        nameTd.replaceChildren(nameContainer);
 
         if (isStar) {
             nameTd.style.fontSize = '72px';
@@ -241,13 +243,13 @@ function loadDataToTable(sourceKey) {
 
         // Special column handling based on version
         if (currentVersion === 'classic') {
-            let latTd = tds[5];
-            let elevTd = tds[6];
+            const latTd = row.querySelector('.col-纬度');
+            const elevTd = row.querySelector('.col-海拔');
             latTd.innerText = transformCoor(latTd.innerText);
             elevTd.innerText = elevTd.innerText === '' ? '' : elevTd.innerText + 'm';
         } else {
             // stereotype column
-            let stereotypeTd = tds[5];
+            const stereotypeTd = row.querySelector('.col-🪪, .col-stereotype');
             if (whichSource[i]['is_star'] != null && String(whichSource[i]['is_star']).trim() !== '') {
                 stereotypeTd.classList.add('star-station-comment');
             }
@@ -291,8 +293,10 @@ function highlightExtremes(whichSource, tbodyRows) {
 
     whichSource.forEach(o => {
         ['min', 'max', 'avg'].forEach(key => {
-            if (o[key] !== '' && o[key] > temperatureRange[0] && o[key] < temperatureRange[1]) {
-                (o['east_asia'] !== '' ? ea : other)[key].push(o[key]);
+            const value = Number(o[key]);
+            if (o[key] !== '' && Number.isFinite(value)
+                && value > temperatureRange[0] && value < temperatureRange[1]) {
+                (o['east_asia'] === 'Y' ? ea : other)[key].push(value);
             }
         });
     });
@@ -302,19 +306,21 @@ function highlightExtremes(whichSource, tbodyRows) {
     const oExt = { min: getExtremes(other.min), max: getExtremes(other.max), avg: getExtremes(other.avg) };
 
     for (let i = 0; i < tbodyRows.length; i++) {
-        let tds = tbodyRows[i].querySelectorAll('td');
-        const isEA = whichSource[i]['east_asia'] !== '';
+        const isEA = whichSource[i]['east_asia'] === 'Y';
         const ext = isEA ? eaExt : oExt;
 
-        [2, 3, 4].forEach(idx => { // Indices for 'min', 'max', 'avg' after 'icon1' and 'cn_name'
-            let val = Number(tds[idx].innerText.trim());
-            if (!isNaN(val) && tds[idx].innerText !== '') {
-                const key = idx === 2 ? 'min' : (idx === 3 ? 'max' : 'avg');
-                if (val === ext[key].min || val === ext[key].max) {
-                    setExtremeColor(tds[idx], th_ev);
+        [['min', '.col-最低气温'], ['max', '.col-最高气温'], ['avg', '.col-平均气温']]
+            .forEach(([key, selector]) => {
+                const cell = tbodyRows[i].querySelector(selector);
+                if (!cell) return;
+                const valueText = cell.innerText.trim();
+                const val = Number(valueText);
+                if (valueText !== '' && !isNaN(val)) {
+                    if (val === ext[key].min || val === ext[key].max) {
+                        setExtremeColor(cell, th_ev);
+                    }
                 }
-            }
-        });
+            });
     }
 }
 
@@ -628,8 +634,10 @@ function transformCoor(nStr) {
 }
 
 function wrapIcons(str) {
-    let result = '';
-    result = str.replace('💎', '<span class="icon-diamond" style="font-size: 28px">💎</span>')
+    if (typeof str !== 'string' || str === '') return '';
+
+    let result = str;
+    result = result.replace('💎', '<span class="icon-diamond" style="font-size: 28px">💎</span>')
         .replace('▼', '<span style="color: #f72585; font-size: 24px">▼</span>')
         .replace('▲', '<span style="color: #f72585; font-size: 24px">▲</span>')
         .replace('🧊', '<span class="ice-cube" style="font-size: 16px">🧊</span>')

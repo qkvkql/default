@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Temperature Records · Google Sheets</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="shell">
+    <header class="topline">
+      <span class="mark">TR</span>
+      <span>Temperature Records</span>
+      <div class="topline-actions">
+        <span class="local">LOCAL CONSOLE</span>
+        <button
+          type="button"
+          id="settings-toggle"
+          class="icon-button"
+          aria-expanded="false"
+          aria-controls="settings-popover"
+          aria-label="Source and connection settings"
+          title="Source and connection settings"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+      <section id="settings-popover" class="card settings-popover" role="dialog" aria-labelledby="settings-title" hidden>
+        <div class="card-heading">
+          <div><p class="eyebrow">LOCAL SETTINGS</p><h2 id="settings-title">Source and connection</h2></div>
+          <button type="button" id="settings-close" class="icon-close" aria-label="Close settings" title="Close">&times;</button>
+        </div>
+        <form method="post" action="{{ url_for('update_settings') }}" class="settings-form">
+          <label>Excel source file path<input name="excel_path" value="{{ settings.excel_path }}" spellcheck="false"></label>
+          <label>Apps Script web app URL<input name="apps_script_url" value="{{ settings.apps_script_url }}" placeholder="https://script.google.com/macros/s/.../exec" spellcheck="false"></label>
+          <label>Shared access key<input name="apps_script_key" type="password" value="{{ settings.apps_script_key }}" placeholder="The same key configured in Apps Script" spellcheck="false" autocomplete="new-password"></label>
+          <p class="micro">The Apps Script must be deployed from the destination spreadsheet and its first sheet must have the headers <code>id, cn_name, date, min, max, avg, data_note</code>.</p>
+          <div class="actions">
+            <button type="submit" class="button primary">Save settings</button>
+            <button type="submit" class="button secondary" formaction="{{ url_for('connect') }}" formmethod="post">Check connection</button>
+          </div>
+        </form>
+      </section>
+    </header>
+    <section class="intro">
+      <p class="eyebrow">DAILY TEMPERATURE IMPORT</p>
+      <h1>Save station records by date</h1>
+      <p class="subhead">Choose the date for the values currently in Excel. Preview stations with temperature data first, then update the Google Sheet.</p>
+    </section>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}<div class="messages">{% for category, message in messages %}<div class="notice {{ category }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+    {% endwith %}
+
+    <section class="card import-card">
+      <div class="card-heading"><div><p class="eyebrow">STEP 1 · PREVIEW</p><h2>Choose record date</h2></div><span class="edit-label">YYYY-MM-DD</span></div>
+      <form method="post" action="{{ url_for('preview') }}" class="date-form">
+        <label for="record-date">Date to assign to these Excel records</label>
+        <div class="date-row">
+          <input id="record-date" name="record_date" type="text" value="{{ selected_date }}" placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" inputmode="numeric" autocomplete="off" required>
+          <button type="submit" class="button secondary">Preview records</button>
+        </div>
+      </form>
+
+      {% if preview %}
+        {% if preview.error %}
+          <div class="notice error preview-error">{{ preview.error }}</div>
+        {% else %}
+          <div class="preview-summary">
+            <div><strong>{{ preview.records|length }}</strong><span>ready to import</span></div>
+            <div><strong>{{ preview.partial|length }}</strong><span>partial rows included</span></div>
+            <div><strong>{{ preview.sheet_name }}</strong><span>Excel worksheet</span></div>
+          </div>
+          <p class="help">Every station with at least one temperature value is included. Missing temperature values are left blank; stations with all three values blank are ignored.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>id</th><th>cn_name</th><th>date</th><th>min</th><th>max</th><th>avg</th><th>data_note</th></tr></thead>
+              <tbody>
+                {% for record in preview.records[:12] %}
+                  <tr><td>{{ record.id }}</td><td>{{ record.cn_name }}</td><td>{{ record.date }}</td><td>{{ record.min }}</td><td>{{ record.max }}</td><td>{{ record.avg }}</td><td>{{ record.data_note }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if preview.records|length > 12 %}<p class="micro">Showing the first 12 of {{ preview.records|length }} ready rows.</p>{% endif %}
+          {% if preview.partial %}
+            <details class="incomplete-list">
+              <summary>Review {{ preview.partial|length }} partial rows included with blanks</summary>
+              <div class="table-wrap"><table><thead><tr><th>Excel row</th><th>id</th><th>cn_name</th><th>Missing values</th></tr></thead><tbody>
+                {% for row in preview.partial[:30] %}<tr><td>{{ row.excel_row }}</td><td>{{ row.id }}</td><td>{{ row.cn_name }}</td><td>{{ row.missing }}</td></tr>{% endfor %}
+              </tbody></table></div>
+              {% if preview.partial|length > 30 %}<p class="micro">Showing the first 30 partial rows.</p>{% endif %}
+            </details>
+          {% endif %}
+          <form method="post" action="{{ url_for('update_spreadsheet') }}" class="update-form" onsubmit="return confirm('Send {{ preview.records|length }} station records for {{ preview.date }} to Google Sheets? Existing rows with the same id and date will be updated.');">
+            <input type="hidden" name="record_date" value="{{ preview.date }}">
+            <button type="submit" class="button primary">Step 2 · Update Google Sheet <span aria-hidden="true">↗</span></button>
+          </form>
+          <p class="micro">Repeated imports for the same station and date update that row instead of creating duplicates. Missing temperatures are sent as blank cells.</p>
+        {% endif %}
+      {% endif %}
+    </section>
+
+    <section class="card query-card" aria-labelledby="query-heading">
+      <div class="card-heading">
+        <div>
+          <p class="eyebrow">SPREADSHEET VIEW</p>
+          <h2 id="query-heading">View filtered data</h2>
+        </div>
+        <span class="edit-label">7 COLUMNS · SORTABLE</span>
+      </div>
+
+      <form id="query-form" class="query-form">
+        <div class="query-controls">
+          <div class="filter-group">
+            <span class="field-label">Filter group</span>
+            <div class="segmented" role="radiogroup" aria-label="Filter group">
+              <label class="segment">
+                <input type="radio" name="filter_by" value="id">
+                <span>id + date range</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="filter_by" value="cn_name" checked>
+                <span>cn_name + date range</span>
+              </label>
+            </div>
+          </div>
+
+          <label class="query-field query-keyword">
+            <span id="query-keyword-label">Station name keyword (cn_name)</span>
+            <input id="query-keyword" name="keyword" type="text" placeholder="e.g. 北京" autocomplete="off">
+          </label>
+
+          <label class="query-field">
+            <span>Start date (inclusive)</span>
+            <input id="query-start-date" name="start_date" type="text" value="{{ today_date }}" placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" maxlength="10" inputmode="numeric" autocomplete="off">
+          </label>
+
+          <label class="query-field">
+            <span>End date (inclusive)</span>
+            <input id="query-end-date" name="end_date" type="text" value="{{ today_date }}" placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" maxlength="10" inputmode="numeric" autocomplete="off">
+          </label>
+        </div>
+
+        <div class="actions">
+          <button type="submit" id="query-submit" class="button primary">Filter records</button>
+          <button type="button" id="query-copy" class="button secondary" title="Copy current result table as TSV (including headers)" disabled>Copy</button>
+          <button type="button" id="query-reset" class="button secondary">Clear</button>
+        </div>
+      </form>
+
+      <div id="query-error" class="notice error query-error" hidden></div>
+
+      <div id="query-results" class="query-results" hidden>
+        <div class="query-meta">
+          <strong id="query-count">0</strong>
+          <span id="query-meta-label">matching records from Google Sheet</span>
+        </div>
+        <details id="query-stats" class="query-stats" hidden>
+          <summary>Column statistics (min / max / avg)</summary>
+          <div id="query-stats-body" class="stats-grid">
+            <div class="stat-group" data-stat-col="min">
+              <p class="stat-title">For column <code>min</code>: <span class="stat-count"></span></p>
+              <div class="stat-values">
+                <span>min: <strong data-stat="min">—</strong></span>
+                <span>max: <strong data-stat="max">—</strong></span>
+                <span>avg: <strong data-stat="avg">—</strong></span>
+              </div>
+            </div>
+            <div class="stat-group" data-stat-col="max">
+              <p class="stat-title">For column <code>max</code>: <span class="stat-count"></span></p>
+              <div class="stat-values">
+                <span>min: <strong data-stat="min">—</strong></span>
+                <span>max: <strong data-stat="max">—</strong></span>
+                <span>avg: <strong data-stat="avg">—</strong></span>
+              </div>
+            </div>
+            <div class="stat-group" data-stat-col="avg">
+              <p class="stat-title">For column <code>avg</code>: <span class="stat-count"></span></p>
+              <div class="stat-values">
+                <span>min: <strong data-stat="min">—</strong></span>
+                <span>max: <strong data-stat="max">—</strong></span>
+                <span>avg: <strong data-stat="avg">—</strong></span>
+              </div>
+            </div>
+          </div>
+        </details>
+        <div class="table-wrap">
+          <table id="query-table">
+            <thead>
+              <tr>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="id"><span>id</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="cn_name"><span>cn_name</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="date"><span>date</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="min"><span>min</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="max"><span>max</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="avg"><span>avg</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="data_note"><span>data_note</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+              </tr>
+            </thead>
+            <tbody id="query-tbody"></tbody>
+          </table>
+        </div>
+        <p id="query-empty" class="help query-empty" hidden>No records match those filter criteria.</p>
+      </div>
+    </section>
+
+    <footer>Runs locally at <code>127.0.0.1</code> · Excel rows are previewed before any Google Sheets write</footer>
+  </main>
+  <script>
+    (() => {
+      const toggle = document.getElementById('settings-toggle');
+      const popover = document.getElementById('settings-popover');
+      const closeBtn = document.getElementById('settings-close');
+      if (!toggle || !popover || !closeBtn) return;
+
+      const setOpen = (open) => {
+        popover.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.classList.toggle('is-open', open);
+      };
+
+      toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setOpen(popover.hidden);
+      });
+
+      closeBtn.addEventListener('click', () => {
+        setOpen(false);
+        toggle.focus();
+      });
+
+      document.addEventListener('click', (event) => {
+        if (!popover.hidden && !popover.contains(event.target) && !toggle.contains(event.target)) {
+          setOpen(false);
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !popover.hidden) {
+          setOpen(false);
+          toggle.focus();
+        }
+      });
+    })();
+
+    (() => {
+      const form = document.getElementById('query-form');
+      if (!form) return;
+
+      const columns = ['id', 'cn_name', 'date', 'min', 'max', 'avg', 'data_note'];
+      const keywordLabel = document.getElementById('query-keyword-label');
+      const keywordInput = document.getElementById('query-keyword');
+      const startInput = document.getElementById('query-start-date');
+      const endInput = document.getElementById('query-end-date');
+      const submitBtn = document.getElementById('query-submit');
+      const copyBtn = document.getElementById('query-copy');
+      const resetBtn = document.getElementById('query-reset');
+      const errorBox = document.getElementById('query-error');
+      const resultsBox = document.getElementById('query-results');
+      const countEl = document.getElementById('query-count');
+      const metaLabel = document.getElementById('query-meta-label');
+      const statsBox = document.getElementById('query-stats');
+      const statGroups = Array.from(document.querySelectorAll('#query-stats .stat-group'));
+      const tableWrap = resultsBox.querySelector('.table-wrap');
+      const tbody = document.getElementById('query-tbody');
+      const emptyEl = document.getElementById('query-empty');
+      const sortButtons = Array.from(document.querySelectorAll('#query-table .sort-header'));
+
+      let currentRecords = [];
+      let sortState = { col: null, dir: 'asc' };
+
+      const getFilterBy = () => {
+        const checked = form.querySelector('input[name="filter_by"]:checked');
+        return checked ? checked.value : 'cn_name';
+      };
+
+      const syncFilterLabels = () => {
+        if (getFilterBy() === 'id') {
+          keywordLabel.textContent = 'Station ID (id)';
+          keywordInput.placeholder = 'exact id';
+        } else {
+          keywordLabel.textContent = 'Station name keyword (cn_name)';
+          keywordInput.placeholder = 'e.g. 北京';
+        }
+      };
+
+      const isEmptyCell = (value) => value === null || value === undefined || String(value).trim() === '';
+
+      const parseExactDecimal = (rawValue) => {
+        if (rawValue === null || rawValue === undefined) return null;
+        const text = String(rawValue).trim();
+        if (!text) return null;
+        const match = /^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(text);
+        if (!match) return null;
+
+        const sign = match[1] === '-' ? -1n : 1n;
+        const intPart = match[2] || '0';
+        const fracPart = match[3] !== undefined ? match[3] : (match[4] || '');
+        const exp = match[5] ? parseInt(match[5], 10) : 0;
+
+        let digitsStr = intPart + fracPart;
+        let scale = fracPart.length - exp;
+        if (scale < 0) {
+          digitsStr += '0'.repeat(-scale);
+          scale = 0;
+        }
+        digitsStr = digitsStr.replace(/^0+/, '') || '0';
+        const absDigits = BigInt(digitsStr);
+        return {
+          sign: absDigits === 0n ? 1n : sign,
+          absDigits,
+          scale,
+          display: text,
+        };
+      };
+
+      const formatAvgTwoDecimals = (signedSum, totalScale, count) => {
+        if (count === 0) return '—';
+        const isNeg = signedSum < 0n;
+        const absSum = isNeg ? -signedSum : signedSum;
+        const numerator = absSum * 100n;
+        const denominator = BigInt(count) * (10n ** BigInt(totalScale));
+        let quotient = numerator / denominator;
+        const remainder = numerator % denominator;
+        if (remainder * 2n >= denominator) {
+          quotient += 1n;
+        }
+        const intOut = quotient / 100n;
+        const fracOut = String(quotient % 100n).padStart(2, '0');
+        const prefix = isNeg && quotient !== 0n ? '-' : '';
+        return `${prefix}${intOut}.${fracOut}`;
+      };
+
+      const computeColumnStats = (records, col) => {
+        const parsed = [];
+        let maxScale = 0;
+        records.forEach((record) => {
+          const item = parseExactDecimal(record[col]);
+          if (item) {
+            parsed.push(item);
+            if (item.scale > maxScale) maxScale = item.scale;
+          }
+        });
+        if (parsed.length === 0) {
+          return { min: '—', max: '—', avg: '—', count: 0 };
+        }
+
+        let minItem = null;
+        let maxItem = null;
+        let minScaled = 0n;
+        let maxScaled = 0n;
+        let sumScaled = 0n;
+
+        parsed.forEach((item) => {
+          const factor = 10n ** BigInt(maxScale - item.scale);
+          const scaled = item.sign * item.absDigits * factor;
+          sumScaled += scaled;
+          if (minItem === null || scaled < minScaled) {
+            minScaled = scaled;
+            minItem = item;
+          }
+          if (maxItem === null || scaled > maxScaled) {
+            maxScaled = scaled;
+            maxItem = item;
+          }
+        });
+
+        return {
+          min: minItem.display,
+          max: maxItem.display,
+          avg: formatAvgTwoDecimals(sumScaled, maxScale, parsed.length),
+          count: parsed.length,
+        };
+      };
+
+      const renderStats = (records) => {
+        if (!statsBox) return;
+        if (records.length === 0) {
+          statsBox.hidden = true;
+          return;
+        }
+        statGroups.forEach((group) => {
+          const col = group.dataset.statCol;
+          const stats = computeColumnStats(records, col);
+          group.querySelector('[data-stat="min"]').textContent = stats.min;
+          group.querySelector('[data-stat="max"]').textContent = stats.max;
+          group.querySelector('[data-stat="avg"]').textContent = stats.avg;
+          group.querySelector('.stat-count').textContent = `(${stats.count}/${records.length} non-empty)`;
+        });
+        statsBox.hidden = false;
+      };
+
+      const compareRecords = (a, b, col, dir) => {
+        const valA = a[col];
+        const valB = b[col];
+        const aEmpty = isEmptyCell(valA);
+        const bEmpty = isEmptyCell(valB);
+        if (aEmpty && bEmpty) return 0;
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+
+        let cmp = 0;
+        if (col === 'min' || col === 'max' || col === 'avg') {
+          cmp = Number(valA) - Number(valB);
+        } else if (col === 'id') {
+          const numA = Number(valA);
+          const numB = Number(valB);
+          if (Number.isFinite(numA) && Number.isFinite(numB)) {
+            cmp = numA - numB;
+          } else {
+            cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+          }
+        } else if (col === 'date') {
+          cmp = String(valA).localeCompare(String(valB));
+        } else {
+          cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return dir === 'asc' ? cmp : -cmp;
+      };
+
+      const updateSortHeaders = () => {
+        sortButtons.forEach((btn) => {
+          const col = btn.dataset.col;
+          const th = btn.closest('th');
+          const indicator = btn.querySelector('.sort-indicator');
+          const active = sortState.col === col;
+          btn.classList.toggle('is-active', active);
+          if (active) {
+            th.setAttribute('aria-sort', sortState.dir === 'asc' ? 'ascending' : 'descending');
+            indicator.textContent = sortState.dir === 'asc' ? '▲' : '▼';
+          } else {
+            th.setAttribute('aria-sort', 'none');
+            indicator.textContent = '↕';
+          }
+        });
+      };
+
+      const getDisplayedRecords = () => {
+        const rows = currentRecords.slice();
+        if (sortState.col) {
+          rows.sort((a, b) => compareRecords(a, b, sortState.col, sortState.dir));
+        }
+        return rows;
+      };
+
+      const sanitizeTsvCell = (value) => {
+        if (value === null || value === undefined) return '';
+        return String(value).replace(/[\t\r\n]+/g, ' ');
+      };
+
+      const buildResultTsv = (records) => {
+        const lines = [columns.join('\t')];
+        records.forEach((record) => {
+          lines.push(columns.map((col) => sanitizeTsvCell(record[col])).join('\t'));
+        });
+        return lines.join('\n');
+      };
+
+      const copyTextToClipboard = async (text) => {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const helper = document.createElement('textarea');
+        helper.value = text;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(helper);
+        if (!ok) {
+          throw new Error('Clipboard copy is not available in this browser.');
+        }
+      };
+
+      const renderTable = () => {
+        const rows = getDisplayedRecords();
+
+        tbody.textContent = '';
+        rows.forEach((record) => {
+          const tr = document.createElement('tr');
+          columns.forEach((col) => {
+            const td = document.createElement('td');
+            const value = record[col];
+            td.textContent = value === null || value === undefined ? '' : String(value);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+
+        countEl.textContent = String(rows.length);
+        metaLabel.textContent = rows.length === 1 ? 'matching record from Google Sheet' : 'matching records from Google Sheet';
+        renderStats(currentRecords);
+        tableWrap.hidden = rows.length === 0;
+        emptyEl.hidden = rows.length !== 0;
+        if (copyBtn) copyBtn.disabled = rows.length === 0;
+        resultsBox.hidden = false;
+        updateSortHeaders();
+      };
+
+      form.querySelectorAll('input[name="filter_by"]').forEach((radio) => {
+        radio.addEventListener('change', syncFilterLabels);
+      });
+      syncFilterLabels();
+
+      sortButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const col = btn.dataset.col;
+          if (sortState.col === col) {
+            sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            sortState = { col, dir: 'asc' };
+          }
+          renderTable();
+        });
+      });
+
+      let copyResetTimer = null;
+      if (copyBtn) {
+        copyBtn.addEventListener('click', async () => {
+          const rows = getDisplayedRecords();
+          if (rows.length === 0) return;
+          try {
+            await copyTextToClipboard(buildResultTsv(rows));
+            copyBtn.textContent = 'Copied!';
+            if (copyResetTimer) clearTimeout(copyResetTimer);
+            copyResetTimer = setTimeout(() => {
+              copyBtn.textContent = 'Copy';
+            }, 1800);
+          } catch (err) {
+            errorBox.textContent = err.message || 'Could not copy table to clipboard.';
+            errorBox.hidden = false;
+          }
+        });
+      }
+
+      resetBtn.addEventListener('click', () => {
+        keywordInput.value = '';
+        startInput.value = '';
+        endInput.value = '';
+        currentRecords = [];
+        sortState = { col: null, dir: 'asc' };
+        errorBox.hidden = true;
+        resultsBox.hidden = true;
+        if (statsBox) statsBox.hidden = true;
+        if (copyBtn) {
+          copyBtn.disabled = true;
+          copyBtn.textContent = 'Copy';
+        }
+        updateSortHeaders();
+      });
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        errorBox.hidden = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Loading...';
+
+        try {
+          const response = await fetch('{{ url_for("query_spreadsheet") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filter_by: getFilterBy(),
+              keyword: keywordInput.value.trim(),
+              start_date: startInput.value.trim(),
+              end_date: endInput.value.trim(),
+            }),
+          });
+          const data = await response.json();
+          if (!response.ok || !data.ok) {
+            throw new Error((data && data.error) || 'Could not load records from Google Sheet.');
+          }
+          currentRecords = Array.isArray(data.records) ? data.records : [];
+          sortState = { col: null, dir: 'asc' };
+          renderTable();
+        } catch (err) {
+          errorBox.textContent = err.message || 'Could not load records from Google Sheet.';
+          errorBox.hidden = false;
+          resultsBox.hidden = true;
+          if (copyBtn) copyBtn.disabled = true;
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Filter records';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -46,7 +46,7 @@ with open(scraped_path, 'r', encoding='utf-8') as f:
     scraped = json.load(f)['scraped_data']
 # print(scraped)
 def write_into_station_list():
-    c1 = 15 # station_list: column of min=15, max=16, avg=17
+    c1 = 16 # station_list: column of min=16, max=17, avg=18
     # temp_count = 0
     for i, o in enumerate(station_list): # index before element
         if not o['USAF']:

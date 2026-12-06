@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from copy import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,7 +24,7 @@ HOST = "127.0.0.1"
 PORT = 8765
 WRITE_LOCK = threading.Lock()
 REQUIRED_HEADERS = ("min", "max", "avg")
-IDENTITY_HEADERS = ("id", "USAF", "rp5", "WBAN", "cn_name", "level1", "country")
+IDENTITY_HEADERS = ("id", "serial_id", "USAF", "rp5", "WBAN", "cn_name", "level1", "country")
 
 
 def configured_workbook_path():
@@ -66,22 +68,23 @@ PAGE = r'''<!doctype html>
     .hint { font-size: 12px; color: #667386; margin: 0 0 10px; }
     .validation-notice { margin: 0 0 10px; padding: 9px 12px; border: 1px solid #e8c76a; border-radius: 6px; color: #704d00; background: #fff9e8; font-size: 13px; white-space: pre-wrap; }
     .table-wrap { overflow: auto; max-height: calc(100vh - 205px); background: white; border: 1px solid #dbe1e9; border-radius: 9px; }
-    table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1250px; table-layout: fixed; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 1306px; table-layout: fixed; }
     th:nth-child(1), td.station-id { width: 65px; }
-    th:nth-child(2), td.province { width: 130px; }
-    th:nth-child(3), td.station-name { width: 220px; }
-    th:nth-child(4), th:nth-child(5), th:nth-child(6), td.num { width: 138px; }
-    th:nth-child(7), td.status-column { width: 75px; }
-    th:nth-child(8), td.action { width: 110px; }
-    th:nth-child(9), td.country { width: 120px; }
-    th:nth-child(10), td.clear-column { width: 110px; }
+    th:nth-child(2), td.serial-id { width: 60px; padding-left: 4px; padding-right: 4px; }
+    th:nth-child(3), td.province { width: 130px; }
+    th:nth-child(4), td.station-name { width: 220px; }
+    th:nth-child(5), th:nth-child(6), th:nth-child(7), td.num { width: 138px; }
+    th:nth-child(8), td.status-column { width: 75px; }
+    th:nth-child(9), td.action { width: 110px; }
+    th:nth-child(10), td.country { width: 120px; }
+    th:nth-child(11), td.clear-column { width: 110px; }
     th { position: sticky; top: 0; background: #eef2f7; z-index: 2; text-align: center; font-size: 12px; color: #425166; padding: 10px; border-bottom: 1px solid #dbe1e9; }
     td { padding: 6px 8px; border-bottom: 1px solid #edf0f4; font-size: 13px; }
     tbody tr:nth-child(odd) td { background: #fff; }
     tbody tr:nth-child(even) td { background: #f3f7fc; }
     tbody tr:hover td { background: #eaf2ff; }
     td.num { width: 138px; }
-    td.action { width: 245px; }
+    td.action { width: 110px; }
     .station-id { position: relative; overflow: visible; color: #6a7482; width: 65px; font-variant-numeric: tabular-nums; }
     .id-button { border: 0; background: transparent; padding: 3px 4px; height: auto; color: #175cd3; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 2px; }
     .id-button:hover { background: #eaf2ff; }
@@ -141,13 +144,13 @@ PAGE = r'''<!doctype html>
     <p class="hint">从当前 min / max / avg 单元格开始，可按 Excel 的行列方式粘贴多格数据；超出 avg 列的数据会忽略。红框表示尚未保存。</p>
     <div id="numeric-warnings" class="validation-notice" hidden></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>ID</th><th>省份（level1）</th><th>cn_name</th><th>Min</th><th>Max</th><th>Avg</th><th>状态</th><th>保存</th><th>国家（country）</th><th>清除数据</th></tr></thead>
+      <thead><tr><th>ID</th><th>Serial ID</th><th>省份（level1）</th><th>cn_name</th><th>Min</th><th>Max</th><th>Avg</th><th>状态</th><th>保存</th><th>国家（country）</th><th>清除数据</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </main>
   <dialog id="insert-dialog">
     <form id="insert-form">
-      <div class="dialog-head"><strong id="insert-title">插入新站</strong><div class="sub" id="insert-hint">表单会预填所选站点当前各列的值，可按需修改；新站 ID 自动生成，后续站点 ID 会顺延。</div></div>
+      <div class="dialog-head"><strong id="insert-title">插入新站</strong><div class="sub" id="insert-hint">新站需使用唯一 id；serial_id 由插入位置决定。</div></div>
       <div class="dialog-body"><div id="insert-fields" class="fields"></div></div>
       <div class="dialog-foot"><button type="button" id="insert-cancel">取消</button><button id="insert-submit" class="primary" type="submit">插入站点</button></div>
     </form>
@@ -224,15 +227,15 @@ function draw() {
     const locked = state.busy.has(row.row);
     const moveMode = state.moveSource !== null;
     const menu = moveMode
-      ? `<button type="button" data-move-before="${escapeHtml(row.id)}">将站点移动到此 ID 上方</button>`
-      : `<button type="button" data-view-row="${row.row}">查看站点信息</button><button type="button" data-edit-row="${row.row}">修改站点信息</button><button type="button" data-move-start="${escapeHtml(row.id)}">移动站点</button><button type="button" data-insert-after="${escapeHtml(row.id)}">在此 ID 后插入</button>`;
-    const moveSource = moveMode && Number(row.id) === state.moveSource;
+      ? `<button type="button" data-move-before="${escapeHtml(row.serial_id)}">将站点移动到此 serial_id 上方</button>`
+      : `<button type="button" data-view-row="${row.row}">查看站点信息</button><button type="button" data-edit-row="${row.row}">修改站点信息</button><button type="button" data-move-start="${escapeHtml(row.serial_id)}">移动站点</button><button type="button" data-insert-after="${escapeHtml(row.serial_id)}">在此 serial_id 后插入</button>`;
+    const moveSource = moveMode && Number(row.serial_id) === state.moveSource;
     return `<tr data-row="${row.row}" class="${dirty ? "dirty" : ""} ${moveSource ? "move-source" : ""}">
-      <td class="station-id"><button class="id-button" data-id-menu="${escapeHtml(row.id)}" aria-expanded="false" ${state.moveBusy?"disabled":""}>${escapeHtml(row.id)}</button><div class="id-menu" hidden>${menu}</div></td><td class="province">${escapeHtml(row.province)}</td><td class="station-name"><span class="cn-name-text" title="${escapeHtml(row.cn_name)}">${escapeHtml(row.cn_name)}</span></td>
+      <td class="station-id"><button class="id-button" data-id-menu="${escapeHtml(row.id)}" aria-expanded="false" ${state.moveBusy?"disabled":""}>${escapeHtml(row.id)}</button><div class="id-menu" hidden>${menu}</div></td><td class="serial-id">${escapeHtml(row.serial_id)}</td><td class="province">${escapeHtml(row.province)}</td><td class="station-name"><span class="cn-name-text" title="${escapeHtml(row.cn_name)}">${escapeHtml(row.cn_name)}</span></td>
       ${["min","max","avg"].map((k,i)=>`<td class="num"><input class="data-input" inputmode="decimal" autocomplete="off" aria-label="${k} ${escapeHtml(row.name)}" data-row="${row.row}" data-col="${k}" value="${escapeHtml(values[i])}" ${locked||moveMode?"disabled":""}></td>`).join("")}
       <td class="status-column"><span class="dirty-mark">${dirty?"未保存":""}</span></td><td class="action"><button class="row-save" data-save="${row.row}" ${(!dirty||locked||moveMode)?"disabled":""}>保存此站</button></td><td class="country">${escapeHtml(row.country)}</td><td class="clear-column"><button class="row-clear" data-clear-row="${row.row}" ${locked||moveMode?"disabled":""}>清除数据</button></td>
     </tr>`;
-  }).join("") || `<tr><td colspan="10" class="empty">没有符合条件的站点</td></tr>`;
+  }).join("") || `<tr><td colspan="11" class="empty">没有符合条件的站点</td></tr>`;
   requestAnimationFrame(fitChineseNames);
   $("status").textContent = `${visible.length} / ${state.rows.length} 个站点` + (state.pending.size ? ` · ${state.pending.size} 行未保存` : "");
   $("save-all").disabled = state.pending.size === 0 || state.busy.size > 0;
@@ -255,7 +258,7 @@ function updateMoveModeUi() {
   const banner = $("move-banner");
   banner.hidden = !active;
   banner.textContent = active
-    ? `正在移动 ID ${state.moveSource}：点击目标 ID，再选“将站点移动到此 ID 上方”。按 Esc 取消。${state.moveBusy ? " 正在保存移动…" : ""}`
+    ? `正在移动 serial_id ${state.moveSource}：点击目标站点的 ID，再选“将站点移动到此 serial_id 上方”。按 Esc 取消。${state.moveBusy ? " 正在保存移动…" : ""}`
     : "";
   ["search", "country", "province", "reload", "save-all", "workbook-path", "load-path"].forEach(id => {
     $(id).disabled = active;
@@ -311,32 +314,36 @@ async function loadData() {
     $("status").classList.remove("error");
     draw();
   } catch (e) {
-    if (e.message.startsWith("ID 校验失败：")) alert(e.message);
+    if (e.message.startsWith("serial_id 校验失败：") || e.message.startsWith("id 校验失败：")) alert(e.message);
     $("status").textContent = e.message;
     $("status").classList.add("error");
   }
 }
 function buildInsertFields() {
-  $("insert-fields").innerHTML = state.headers.filter(h=>h!=="id").map(h=>`<div class="field"><label for="new-${escapeHtml(h)}">${escapeHtml(h)}</label><input id="new-${escapeHtml(h)}" name="${escapeHtml(h)}" autocomplete="off"></div>`).join("");
+  $("insert-fields").innerHTML = state.headers.filter(h=>h!=="serial_id").map(h=>`<div class="field"><label for="new-${escapeHtml(h)}">${escapeHtml(h)}</label><input id="new-${escapeHtml(h)}" name="${escapeHtml(h)}" autocomplete="off"></div>`).join("");
 }
-function openInsert(afterId) {
+function openInsert(afterSerialId) {
   if (state.pending.size) {
     alert("先保存或恢复未保存的 min / max / avg 修改，再插入新站。");
     return;
   }
   state.formMode = "insert";
   state.editRow = null;
-  state.insertAfter = Number(afterId);
-  const source = state.rows.find(row => String(row.id) === String(afterId));
+  state.insertAfter = Number(afterSerialId);
+  const source = state.rows.find(row => Number(row.serial_id) === Number(afterSerialId));
   buildInsertFields();
-  $("insert-title").textContent = `在 ID ${afterId} 后插入新站（新 ID：${Number(afterId)+1}）`;
-  $("insert-hint").textContent = "表单会预填所选站点当前各列的值，可按需修改；新站 ID 自动生成，后续站点 ID 会顺延。";
+  const numericIds = state.rows.map(row => Number(row.id)).filter(value => Number.isFinite(value));
+  const suggestedId = numericIds.length ? numericIds.reduce((largest, value) => Math.max(largest, value), -Infinity) + 1 : "";
+  $("insert-title").textContent = `在 serial_id ${afterSerialId} 后插入新站（新 serial_id：${Number(afterSerialId)+1}）`;
+  $("insert-hint").textContent = `新站 id 固定为现有最大数值 id 加 1：${suggestedId || "无法自动生成"}，不可修改；插入和移动只会调整 serial_id。`;
   $("insert-submit").textContent = "插入站点";
   $("insert-form").reset();
-  state.headers.filter(name => name !== "id").forEach(name => {
+  state.headers.filter(name => name !== "id" && name !== "serial_id").forEach(name => {
     const field = document.getElementById(`new-${name}`);
     if (field) field.value = norm(source?.fields?.[name]);
   });
+  const idField = $("new-id");
+  if (idField) { idField.value = suggestedId; idField.readOnly = true; idField.required = true; }
   $("insert-dialog").showModal();
   $("new-cn_name")?.focus();
 }
@@ -351,12 +358,13 @@ function openEdit(rowNo) {
   state.editRow = source.row;
   state.insertAfter = null;
   buildInsertFields();
-  $("insert-fields").insertAdjacentHTML("afterbegin", `<div class="field"><label for="edit-id">id</label><input id="edit-id" value="${escapeHtml(source.id)}" readonly></div>`);
   $("insert-title").textContent = `修改 ID ${source.id} 的站点信息`;
   $("insert-hint").textContent = "所有站点信息已预填；ID 保持不变。修改后点击“保存修改”。";
   $("insert-submit").textContent = "保存修改";
   $("insert-form").reset();
-  state.headers.filter(name => name !== "id").forEach(name => {
+  const idField = $("new-id");
+  if (idField) { idField.value = source.id; idField.readOnly = true; }
+  state.headers.filter(name => name !== "id" && name !== "serial_id").forEach(name => {
     const field = document.getElementById(`new-${name}`);
     if (field) field.value = norm(source.fields?.[name]);
   });
@@ -379,41 +387,42 @@ function openView(rowNo) {
   }).join("");
   $("view-dialog").showModal();
 }
-function startMove(sourceId) {
+function startMove(sourceSerialId) {
   if (state.pending.size) {
     alert("移动站点前，请先保存或恢复所有未保存的数据修改。");
     return;
   }
-  state.moveSource = Number(sourceId);
+  state.moveSource = Number(sourceSerialId);
   state.moveBusy = false;
   state.unsavedOnly = false;
   clearViewFilters();
   draw();
 }
-async function moveStationBefore(targetId) {
-  targetId = Number(targetId);
-  if (targetId === state.moveSource) {
-    alert("请选择另一个 ID 作为目标位置。");
+async function moveStationBefore(targetSerialId) {
+  targetSerialId = Number(targetSerialId);
+  if (targetSerialId === state.moveSource) {
+    alert("请选择另一个 serial_id 作为目标位置。");
     return;
   }
-  const sourceId = state.moveSource;
-  if (targetId === sourceId + 1) {
+  const sourceSerialId = state.moveSource;
+  const sourceStation = state.rows.find(row => Number(row.serial_id) === sourceSerialId);
+  if (targetSerialId === sourceSerialId + 1) {
     state.moveSource = null;
     state.moveBusy = false;
     draw();
-    $("status").textContent = `原 ID ${sourceId} 已经位于 ID ${targetId} 上方，无需移动`;
+    $("status").textContent = `站点 ID ${sourceStation?.id} 已经位于 serial_id ${targetSerialId} 上方，无需移动`;
     return;
   }
   state.moveBusy = true;
   draw();
   try {
-    const response = await fetch("/api/move", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({source_id:sourceId, target_id:targetId})});
+    const response = await fetch("/api/move", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({source_serial_id:sourceSerialId, target_serial_id:targetSerialId})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "移动失败");
     state.moveSource = null;
     state.moveBusy = false;
     await loadData();
-    $("status").textContent = `已将原 ID ${sourceId} 的站点移到目标站点上方，新 ID 为 ${result.id}`;
+    $("status").textContent = `已将站点 ID ${result.id} 移到目标站点上方，新的 serial_id 为 ${result.serial_id}`;
   } catch (e) {
     state.moveBusy = false;
     draw();
@@ -640,7 +649,7 @@ $("insert-form").addEventListener("submit", async e => {
     const endpoint = isEditing ? "/api/update" : "/api/insert";
     const payload = isEditing
       ? {row:state.editRow, values, revision:source?.revision}
-      : {after_id:state.insertAfter, values};
+      : {after_serial_id:state.insertAfter, values};
     const response = await fetch(endpoint, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || (isEditing ? "修改失败" : "插入失败"));
@@ -649,7 +658,7 @@ $("insert-form").addEventListener("submit", async e => {
     $("country").value = "";
     $("province").value = "";
     await loadData();
-    $("status").textContent = isEditing ? `已修改站点：ID ${result.id}` : `已插入站点：ID ${result.id}`;
+    $("status").textContent = isEditing ? `已修改站点：ID ${result.id}` : `已插入站点：ID ${result.id}，serial_id ${result.serial_id}`;
   } catch (err) { alert(err.message); }
   finally { button.disabled = false; }
 });
@@ -687,30 +696,43 @@ def workbook_sheet(workbook):
     raise ValueError("找不到同时包含 min、max、avg 列的工作表。")
 
 
-def validate_station_ids(sheet, header_row, headers):
+def validate_serial_ids(sheet, header_row, headers):
     if "id" not in headers:
-        raise ValueError("ID 校验失败：找不到 id 列。")
+        raise ValueError("serial_id 校验失败：找不到 id 列。")
+    if "serial_id" not in headers:
+        raise ValueError("serial_id 校验失败：找不到 serial_id 列。")
     if header_row != 1:
-        raise ValueError(f"ID 校验失败：表头在第 {header_row} 行；id 列必须在第 2 行从 1 开始。")
+        raise ValueError(f"serial_id 校验失败：表头在第 {header_row} 行；serial_id 列必须在第 2 行从 1 开始。")
 
-    id_column = headers.index("id") + 1
-    expected_id = 1
-    last_consecutive_row = 1
-    id_values = sheet.iter_rows(min_row=2, min_col=id_column, max_col=id_column, values_only=True)
-    for row_no, (value,) in enumerate(id_values, start=2):
+    serial_index = headers.index("serial_id")
+    id_index = headers.index("id")
+    expected_serial = 1
+    last_serial_row = 1
+    seen_ids = set()
+    for row_no, row_values in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
+        value = row_values[serial_index] if serial_index < len(row_values) else None
         is_numeric = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         if row_no == 2:
             if not is_numeric or value != 1:
-                raise ValueError(f"ID 校验失败：第 2 行的 id 应为 1，当前值为 {value!r}。")
+                raise ValueError(f"serial_id 校验失败：第 2 行应为 1，当前值为 {value!r}。")
         if not is_numeric:
             break
-        if value != expected_id:
-            raise ValueError(f"ID 校验失败：第 {row_no} 行的 id 应为 {expected_id}，当前值为 {value!r}。")
-        expected_id += 1
-        last_consecutive_row = row_no
-    if last_consecutive_row == 1:
-        raise ValueError("ID 校验失败：第 2 行的 id 应为 1，当前值为空。")
-    return last_consecutive_row
+        if value != expected_serial:
+            raise ValueError(f"serial_id 校验失败：第 {row_no} 行应为 {expected_serial}，当前值为 {value!r}。")
+
+        id_value = row_values[id_index] if id_index < len(row_values) else None
+        key = json_value(id_value).strip()
+        if not key:
+            raise ValueError(f"id 校验失败：第 {row_no} 行 id 为空。")
+        if key in seen_ids:
+            raise ValueError(f"id 校验失败：第 {row_no} 行 id {key!r} 重复。")
+        seen_ids.add(key)
+
+        expected_serial += 1
+        last_serial_row = row_no
+    if last_serial_row == 1:
+        raise ValueError("serial_id 校验失败：第 2 行的值应为 1，当前值为空。")
+    return last_serial_row
 
 
 def validate_numeric_columns(sheet, header_row, headers, last_row):
@@ -753,6 +775,7 @@ def row_to_station(row_no, values, headers):
     return {
         "row": row_no,
         "id": json_value(get("id")),
+        "serial_id": json_value(get("serial_id")),
         "name": json_value(get("cn_name") or get("rp5") or get("USAF") or get("id")),
         "province": json_value(get("level1")),
         "country": json_value(get("country")),
@@ -772,10 +795,10 @@ def read_stations(path):
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         sheet, header_row, headers = workbook_sheet(workbook)
-        last_id_row = validate_station_ids(sheet, header_row, headers)
-        numeric_warnings = validate_numeric_columns(sheet, header_row, headers, last_id_row)
+        last_serial_row = validate_serial_ids(sheet, header_row, headers)
+        numeric_warnings = validate_numeric_columns(sheet, header_row, headers, last_serial_row)
         rows = []
-        for row_no, values in enumerate(sheet.iter_rows(min_row=header_row + 1, max_row=last_id_row, values_only=True), start=header_row + 1):
+        for row_no, values in enumerate(sheet.iter_rows(min_row=header_row + 1, max_row=last_serial_row, values_only=True), start=header_row + 1):
             item = row_to_station(row_no, values, headers)
             if item:
                 rows.append(item)
@@ -890,7 +913,7 @@ def update_station(path, row_no, new_values, expected_revision):
 
         numeric_fields = {"min", "max", "avg", "latitude", "longitude", "elev", "timezone", "region_id"}
         for name, column in positions.items():
-            if name == "id":
+            if name in ("id", "serial_id"):
                 continue
             raw = str(new_values.get(name, "")).strip()
             if not raw:
@@ -911,34 +934,53 @@ def update_station(path, row_no, new_values, expected_revision):
         workbook.close()
 
 
-def insert_station(path, after_id, new_values):
+def insert_station(path, after_serial_id, new_values):
     workbook = load_workbook(path, data_only=False)
     try:
         sheet, header_row, headers = workbook_sheet(workbook)
+        last_serial_row = validate_serial_ids(sheet, header_row, headers)
         positions = {name: i + 1 for i, name in enumerate(headers)}
-        if "id" not in positions:
-            raise ValueError("找不到 id 列。")
+        if "id" not in positions or "serial_id" not in positions:
+            raise ValueError("需要 id 和 serial_id 两列。")
         id_column = positions["id"]
-        marker_column = positions.get("min")
+        serial_column = positions["serial_id"]
         after_row = None
-        for row_no in range(header_row + 1, sheet.max_row + 1):
-            value = sheet.cell(row=row_no, column=id_column).value
-            marker = sheet.cell(row=row_no, column=marker_column).value if marker_column else None
-            if isinstance(value, (int, float)) and value == after_id and str(marker or "").strip().upper() != "END":
+        for row_no in range(header_row + 1, last_serial_row + 1):
+            value = sheet.cell(row=row_no, column=serial_column).value
+            if isinstance(value, (int, float)) and value == after_serial_id:
                 after_row = row_no
                 break
         if after_row is None:
-            raise ValueError(f"找不到 ID {after_id}。请重新载入工作簿。")
+            raise ValueError(f"找不到 serial_id {after_serial_id}。请重新载入工作簿。")
+
+        existing_ids = {
+            json_value(sheet.cell(row=row_no, column=id_column).value).strip()
+            for row_no in range(header_row + 1, last_serial_row + 1)
+        }
+        numeric_ids = []
+        for row_no in range(header_row + 1, last_serial_row + 1):
+            value = sheet.cell(row=row_no, column=id_column).value
+            try:
+                number = float(value)
+                if not isinstance(value, bool) and math.isfinite(number):
+                    numeric_ids.append(number)
+            except (TypeError, ValueError, OverflowError):
+                continue
+        if not numeric_ids:
+            raise ValueError("现有 id 中没有数值，无法自动生成新 id。")
+        suggested_id = max(numeric_ids) + 1
+        new_station_id = int(suggested_id) if suggested_id.is_integer() else suggested_id
+        id_key = json_value(new_station_id).strip()
+        if id_key in existing_ids:
+            raise ValueError(f"自动生成的 id {id_key} 已存在，无法插入新站。")
 
         usaf_column = positions.get("USAF")
         candidate_usaf = str(new_values.get("USAF", "")).strip()
         if usaf_column and candidate_usaf:
-            for row_no in range(header_row + 1, sheet.max_row + 1):
-                marker = sheet.cell(row=row_no, column=marker_column).value if marker_column else None
+            for row_no in range(header_row + 1, last_serial_row + 1):
                 current_id = sheet.cell(row=row_no, column=id_column).value
                 current_usaf = sheet.cell(row=row_no, column=usaf_column).value
-                if (str(marker or "").strip().upper() != "END"
-                        and current_id not in (None, "")
+                if (current_id not in (None, "")
                         and str(current_usaf or "").strip() == candidate_usaf):
                     raise ValueError(f"USAF {candidate_usaf} 已存在，请检查重复站点代码。")
 
@@ -962,19 +1004,17 @@ def insert_station(path, after_id, new_values):
         if source_row in sheet.row_dimensions:
             sheet.row_dimensions[insert_row].height = sheet.row_dimensions[source_row].height
 
-        new_id = int(after_id) + 1
-        for row_no in range(insert_row + 1, sheet.max_row + 1):
-            marker = sheet.cell(row=row_no, column=marker_column).value if marker_column else None
-            if str(marker or "").strip().upper() == "END":
-                continue
-            cell = sheet.cell(row=row_no, column=id_column)
+        new_serial_id = int(after_serial_id) + 1
+        for row_no in range(insert_row + 1, last_serial_row + 2):
+            cell = sheet.cell(row=row_no, column=serial_column)
             if isinstance(cell.value, (int, float)):
                 cell.value += 1
-        sheet.cell(row=insert_row, column=id_column).value = new_id
+        sheet.cell(row=insert_row, column=serial_column).value = new_serial_id
+        sheet.cell(row=insert_row, column=id_column).value = new_station_id
 
         numeric_fields = {"min", "max", "avg", "latitude", "longitude", "elev", "timezone", "region_id"}
         for name, column in positions.items():
-            if name == "id":
+            if name in ("id", "serial_id"):
                 continue
             raw = str(new_values.get(name, "")).strip()
             if not raw:
@@ -989,27 +1029,26 @@ def insert_station(path, after_id, new_values):
             sheet.cell(row=insert_row, column=column).value = value
 
         save_workbook(workbook, path)
-        return new_id
+        return new_station_id, new_serial_id
     finally:
         workbook.close()
 
 
-def move_station(path, source_id, target_id):
+def move_station(path, source_serial_id, target_serial_id):
     workbook = load_workbook(path, data_only=False)
     try:
         sheet, header_row, headers = workbook_sheet(workbook)
-        last_row = validate_station_ids(sheet, header_row, headers)
+        last_row = validate_serial_ids(sheet, header_row, headers)
         station_count = last_row - header_row
-        if source_id < 1 or source_id > station_count:
-            raise ValueError(f"找不到要移动的站点 ID {source_id}。")
-        if target_id < 1 or target_id > station_count:
-            raise ValueError(f"找不到目标站点 ID {target_id}。")
-        if source_id == target_id:
-            raise ValueError("目标 ID 不能与要移动的站点相同。")
-        if source_id + 1 == target_id:
-            return source_id
+        if source_serial_id < 1 or source_serial_id > station_count:
+            raise ValueError(f"找不到要移动的 serial_id {source_serial_id}。")
+        if target_serial_id < 1 or target_serial_id > station_count:
+            raise ValueError(f"找不到目标 serial_id {target_serial_id}。")
+        if source_serial_id == target_serial_id:
+            raise ValueError("目标 serial_id 不能与要移动的站点相同。")
 
         id_column = headers.index("id") + 1
+        serial_column = headers.index("serial_id") + 1
         row_records = []
         for row_no in range(header_row + 1, last_row + 1):
             cells = []
@@ -1030,9 +1069,12 @@ def move_station(path, source_id, target_id):
                 "collapsed": dimension.collapsed,
             })
 
-        source_index = source_id - 1
+        source_index = source_serial_id - 1
+        source_station_id = row_records[source_index]["cells"][id_column - 1]["value"]
+        if source_serial_id + 1 == target_serial_id:
+            return source_station_id, source_serial_id
         record = row_records.pop(source_index)
-        target_index = target_id - 1 if source_id > target_id else target_id - 2
+        target_index = target_serial_id - 1 if source_serial_id > target_serial_id else target_serial_id - 2
         row_records.insert(target_index, record)
 
         for index, row_record in enumerate(row_records):
@@ -1043,7 +1085,7 @@ def move_station(path, source_id, target_id):
                 cell._style = copy(cell_record["style"]) if cell_record["style"] is not None else None
                 cell.comment = copy(cell_record["comment"]) if cell_record["comment"] else None
                 cell.hyperlink = copy(cell_record["hyperlink"]) if cell_record["hyperlink"] else None
-            sheet.cell(row=row_no, column=id_column).value = index + 1
+            sheet.cell(row=row_no, column=serial_column).value = index + 1
             dimension = sheet.row_dimensions[row_no]
             dimension.height = row_record["height"]
             dimension.hidden = row_record["hidden"]
@@ -1051,7 +1093,7 @@ def move_station(path, source_id, target_id):
             dimension.collapsed = row_record["collapsed"]
 
         save_workbook(workbook, path)
-        return target_index + 1
+        return source_station_id, target_index + 1
     finally:
         workbook.close()
 
@@ -1104,17 +1146,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "path": str(path)})
                 return
             if route == "/api/insert":
-                after_id = int(payload["after_id"])
+                after_serial_id = int(payload["after_serial_id"])
                 with WRITE_LOCK:
-                    new_id = insert_station(ACTIVE_WORKBOOK_PATH, after_id, payload.get("values", {}))
-                self.send_json(200, {"ok": True, "id": new_id})
+                    new_station_id, new_serial_id = insert_station(ACTIVE_WORKBOOK_PATH, after_serial_id, payload.get("values", {}))
+                self.send_json(200, {"ok": True, "id": new_station_id, "serial_id": new_serial_id})
                 return
             if route == "/api/move":
-                source_id = int(payload["source_id"])
-                target_id = int(payload["target_id"])
+                source_serial_id = int(payload["source_serial_id"])
+                target_serial_id = int(payload["target_serial_id"])
                 with WRITE_LOCK:
-                    new_id = move_station(ACTIVE_WORKBOOK_PATH, source_id, target_id)
-                self.send_json(200, {"ok": True, "id": new_id})
+                    station_id, new_serial_id = move_station(ACTIVE_WORKBOOK_PATH, source_serial_id, target_serial_id)
+                self.send_json(200, {"ok": True, "id": station_id, "serial_id": new_serial_id})
                 return
             if route == "/api/update":
                 row_no = int(payload["row"])
@@ -1191,11 +1233,43 @@ def open_firefox(url):
         print("Open this URL in Firefox:", url)
 
 
-def main():
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-    server.daemon_threads = True
+def existing_editor_url():
     url = f"http://{HOST}:{PORT}"
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as response:
+            page_start = response.read(4096).decode("utf-8", errors="replace")
+        if "<title>气象站数据编辑器</title>" in page_start:
+            return url
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+    return None
+
+
+def main():
+    existing_url = existing_editor_url()
+    if existing_url:
+        print(f"气象站数据编辑器已在运行：{existing_url}")
+        print("正在打开现有编辑器；如需停止它，请关闭之前启动的服务窗口。")
+        threading.Timer(0.1, lambda: open_firefox(existing_url)).start()
+        return
+
+    server = None
+    last_error = None
+    for candidate_port in range(PORT, PORT + 21):
+        try:
+            server = ThreadingHTTPServer((HOST, candidate_port), Handler)
+            break
+        except OSError as exc:
+            last_error = exc
+    if server is None:
+        raise OSError(f"无法在本机端口 {PORT}–{PORT + 20} 启动编辑器：{last_error}")
+
+    server.daemon_threads = True
+    actual_port = server.server_address[1]
+    url = f"http://{HOST}:{actual_port}"
     print(f"气象站数据编辑器已启动：{url}")
+    if actual_port != PORT:
+        print(f"默认端口 {PORT} 不可用，已改用端口 {actual_port}。")
     print(f"当前工作簿：{ACTIVE_WORKBOOK_PATH}")
     print("保持此窗口打开即可使用；按 Ctrl+C 停止服务。")
     threading.Timer(0.8, lambda: open_firefox(url)).start()

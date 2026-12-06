@@ -439,28 +439,28 @@ th.col-🪪 {
     font-size: 20px;
 }
 
-th:nth-child(2) {
+th.col-地点 {
     color: #adb5bd;
 }
 
-th:nth-child(3) {
+th.col-最低气温 {
     color: #f72585;
 }
 
-th:nth-child(4) {
+th.col-最高气温 {
     color: #ffff3f;
 }
 
-th:nth-child(5) {
+th.col-平均气温 {
     color: #4cc9f0;
 }
 
-th:nth-child(6),
-th:nth-child(7) {
+th.col-纬度,
+th.col-海拔 {
     color: #adb5bd;
 }
 
-th:nth-child(7) {
+th.col-海拔 {
     text-align: left;
     padding-left: 20px;
 }
@@ -483,7 +483,7 @@ tbody td {
 }
 
 /* FIRST COLUMN (FLAG) STYLES */
-tbody td:nth-child(1) {
+tbody td.col-🌏 {
     padding: 0 !important;
     font-size: 58px;
     /* Maximize size within standard row height (approx 60px) */
@@ -491,7 +491,7 @@ tbody td:nth-child(1) {
     vertical-align: middle;
 }
 
-tbody tr.star-row td:nth-child(1) {
+tbody tr.star-row td.col-🌏 {
     font-size: 100px;
     /* Maximize size within star-height (104px) */
 }
@@ -500,7 +500,7 @@ tbody tr.star-row td:nth-child(1) {
     height: 104px;
 }
 
-td:nth-child(2),
+td.col-地点,
 .col-地点 {
     text-align: center;
     font-size: 36px;
@@ -545,8 +545,8 @@ tr.star-row .name-text {
     margin: 0;
 }
 
-td:nth-child(3),
-td:nth-child(4) {
+td.col-最低气温,
+td.col-最高气温 {
     padding-right: 50px;
     font-size: 42px;
     /* Larger than normal 20px */
@@ -557,7 +557,7 @@ td:nth-child(4) {
     /* Numbers usually look better right-aligned */
 }
 
-td:nth-child(5) {
+td.col-平均气温 {
     padding-right: 40px;
     font-size: 42px;
     font-weight: bold;
@@ -565,14 +565,14 @@ td:nth-child(5) {
     text-align: right;
 }
 
-td:nth-child(6),
+td.col-纬度,
 .col-纬度 {
     text-align: right;
     padding-right: 12px;
     color: #aaa;
 }
 
-td:nth-child(7),
+td.col-海拔,
 .col-海拔 {
     text-align: right;
     padding-right: 28px;
