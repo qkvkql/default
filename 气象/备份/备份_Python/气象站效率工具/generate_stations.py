@@ -136,10 +136,18 @@ def load_and_process_data(file_path):
             # Clean Data
             usaf_clean = clean_number_string(row.get('USAF'), min_length=5)
             rp5_clean = clean_number_string(row.get('rp5'))
+            domes_val = row.get('domes_id')
+            if pd.isna(domes_val):
+                domes_clean = ""
+            elif isinstance(domes_val, str):
+                domes_clean = domes_val.strip()
+            else:
+                domes_clean = clean_number_string(domes_val)
             
             row_dict = row.fillna('').to_dict()
             row_dict['USAF'] = usaf_clean
             row_dict['rp5'] = rp5_clean
+            row_dict['domes_id'] = domes_clean
             row_dict['latitude'] = str(row.get('latitude', '')).strip()
             row_dict['longitude'] = str(row.get('longitude', '')).strip()
 
@@ -261,9 +269,8 @@ def generate_html(stations, output_file="站点大全.html"):
             Force Hour to 12:00 UTC
         </label>
         
-        <!-- Updated Placeholder to reflect RP5 is searchable -->
         <input type="text" class="search-input" id="searchInput" onkeyup="filterStations()" 
-               placeholder="Search by Name, USAF, RP5, or ID...">
+               placeholder="Search by Name, USAF, RP5, ID, or Domes ID...">
         <div class="search-sort-row">
             <label for="sortField">Sort by:</label>
             <select class="sort-select" id="sortField" onchange="sortStations()">
@@ -289,6 +296,7 @@ def generate_html(stations, output_file="站点大全.html"):
         
         # Prepare Data
         id_val = str(int(data.get('id', '')))
+        domes_id = str(data.get('domes_id', '')).strip()
         cn_name = str(data.get('cn_name', ''))
         level1 = str(data.get('level1', ''))
         usaf = str(data.get('USAF', ''))
@@ -299,8 +307,9 @@ def generate_html(stations, output_file="站点大全.html"):
 
         display_name = f"{level1} {cn_name}".strip()
         
-        # --- UPDATE: Added rp5 to search terms ---
-        search_terms = f"{id_val} {level1} {cn_name} {usaf} {rp5}"
+        search_terms = " ".join(
+            term for term in (id_val, domes_id, level1, cn_name, usaf, rp5) if term
+        )
 
         # Logic for Coordinates string (Tab separated for copy)
         if lat and lon:
@@ -312,7 +321,10 @@ def generate_html(stations, output_file="站点大全.html"):
         <div class="card" data-search="{search_terms}" data-elevation="{elev}" data-latitude="{lat}" data-longitude="{lon}" data-order="{station_order}">
             <h3>{display_name}</h3>
             <div class="meta">
-                <span class="meta-label">ID:</span> {id_val} <br>
+                <span class="meta-label">ID:</span> {id_val} 
+                | <span class="meta-label">Domes ID:</span> 
+                <span class="copyable" onclick="copyText(this)" data-value="{domes_id}">{domes_id if domes_id else '-'}</span> 
+                <br>
                 
                 <span class="meta-label">USAF:</span> 
                 <span class="copyable" onclick="copyText(this)" data-value="{usaf}">{usaf if usaf else '-'}</span> 
@@ -409,7 +421,7 @@ def generate_html(stations, output_file="站点大全.html"):
             const input = document.getElementById('searchInput').value.toUpperCase();
             const cards = document.getElementsByClassName('card');
             for (let i = 0; i < cards.length; i++) {
-                // This data-search attribute now includes RP5
+                // This data-search attribute includes ID, Domes ID, Name, USAF, and RP5
                 const searchData = cards[i].getAttribute('data-search');
                 if (searchData.toUpperCase().indexOf(input) > -1) {
                     cards[i].style.display = "";
