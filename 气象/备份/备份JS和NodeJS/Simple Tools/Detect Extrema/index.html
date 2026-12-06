@@ -21,7 +21,7 @@
     body {
       min-height: 100vh;
       margin: 0;
-      padding: clamp(24px, 6vw, 72px) 20px;
+      padding: 14px 20px 28px;
     }
 
     main {
@@ -29,16 +29,47 @@
       margin: 0 auto;
     }
 
-    h1 {
-      margin: 0;
-      font-size: clamp(1.8rem, 4vw, 2.5rem);
-      letter-spacing: -0.045em;
+    .group-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 6px;
+      border: 1px solid #e1e5eb;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 8px 28px rgb(27 39 56 / 5%);
     }
 
-    .intro {
-      margin: 10px 0 28px;
-      color: #687180;
-      line-height: 1.55;
+    .group-option {
+      flex: 1 1 auto;
+      padding: 9px 14px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      color: #596372;
+      background: transparent;
+      font-weight: 600;
+      text-align: center;
+      white-space: nowrap;
+      transition: background-color .15s, color .15s, border-color .15s;
+    }
+
+    .group-option:hover {
+      color: #202631;
+      background: #f4f6f9;
+    }
+
+    .group-option[aria-selected="true"] {
+      color: #fff;
+      background: #202631;
+      border-color: #202631;
+    }
+
+    .tool-group {
+      margin-top: 14px;
+    }
+
+    .tool-group > :first-child {
+      margin-top: 0;
     }
 
     .input-card, .results {
@@ -325,21 +356,6 @@
       font-size: .9rem;
     }
 
-    .text-conversion-card > summary {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-      font-size: 1rem;
-      font-weight: 650;
-      list-style: none;
-    }
-
-    .text-conversion-card > summary::-webkit-details-marker { display: none; }
-    .text-conversion-card > summary::after { content: "+"; color: #687180; font-size: 1.25rem; }
-    .text-conversion-card[open] > summary { margin-bottom: 16px; }
-    .text-conversion-card[open] > summary::after { content: "−"; }
-
     .text-result-header {
       display: flex;
       align-items: center;
@@ -366,6 +382,159 @@
     #copy-text-result { flex: 0 0 auto; }
     #copy-status { display: block; min-height: 1.2em; margin-top: 6px; color: #687180; }
 
+    .color-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .color-header h2 {
+      margin: 0;
+    }
+
+    .color-header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 24px;
+    }
+
+    .color-preview {
+      width: 24px;
+      height: 24px;
+      border: 1px solid rgb(0 0 0 / 16%);
+      border-radius: 6px;
+      background: #fcfcfd;
+    }
+
+    #color-copy-status {
+      color: #596372;
+      font-size: .85rem;
+    }
+
+    .color-inputs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .color-inputs .control-field {
+      min-width: 0;
+    }
+
+    .color-inputs input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .92rem;
+    }
+
+    .color-section {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid #e8ebf0;
+    }
+
+    .color-section h3 {
+      margin: 0 0 10px;
+      font-size: .92rem;
+      color: #202631;
+    }
+
+    .color-series-title {
+      margin: 12px 0 8px;
+      color: #596372;
+      font-size: .82rem;
+      font-weight: 650;
+    }
+
+    .color-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 10px;
+    }
+
+    .color-item {
+      display: grid;
+      gap: 6px;
+      padding: 8px;
+      border: 1px solid #e8ebf0;
+      border-radius: 10px;
+      background: #fcfcfd;
+    }
+
+    .color-swatch-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .color-swatch {
+      width: 100%;
+      height: 24px;
+      padding: 0;
+      border: 1px solid rgb(0 0 0 / 14%);
+      border-radius: 6px;
+    }
+
+    .color-swatch-label {
+      flex: 0 0 auto;
+      color: #596372;
+      font-size: .78rem;
+      font-weight: 600;
+    }
+
+    .color-copy-btn {
+      width: 100%;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .78rem;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .color-copy-btn.is-copied {
+      border-color: #5579e8;
+      background: #eef2ff;
+      color: #202631;
+    }
+
+    @media (max-width: 520px) {
+      .color-inputs { grid-template-columns: 1fr; }
+    }
+
+    .intermediate-inputs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .intermediate-inputs .control-field {
+      min-width: 0;
+    }
+
+    .intermediate-inputs input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .92rem;
+    }
+
+    .intermediate-result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 12px 0 10px;
+      color: #596372;
+      font-size: .85rem;
+    }
+
+    @media (max-width: 620px) {
+      .intermediate-inputs { grid-template-columns: 1fr; }
+    }
+
     @media (max-width: 520px) {
       .conversion-row { grid-template-columns: 1fr 1fr; }
       .conversion-category { grid-column: 1 / -1; }
@@ -387,172 +556,247 @@
 </head>
 <body>
   <main>
-    <h1>Number Summary</h1>
-    <p class="intro">Paste or type text below. The summary updates as you type, counting every number it finds.</p>
+    <div class="group-bar" role="tablist" aria-label="Tool groups">
+      <button class="group-option" type="button" role="tab" id="tab-default" data-group="default" aria-selected="true" aria-controls="group-default" tabindex="0">Default</button>
+      <button class="group-option" type="button" role="tab" id="tab-unit-conversion" data-group="unit-conversion" aria-selected="false" aria-controls="group-unit-conversion" tabindex="-1">Unit Conversion</button>
+      <button class="group-option" type="button" role="tab" id="tab-surface-distance" data-group="surface-distance" aria-selected="false" aria-controls="group-surface-distance" tabindex="-1">Surface Distance</button>
+      <button class="group-option" type="button" role="tab" id="tab-text-conversion" data-group="text-conversion" aria-selected="false" aria-controls="group-text-conversion" tabindex="-1">Text Conversion</button>
+      <button class="group-option" type="button" role="tab" id="tab-color" data-group="color" aria-selected="false" aria-controls="group-color" tabindex="-1">Color</button>
+      <button class="group-option" type="button" role="tab" id="tab-calculator" data-group="calculator" aria-selected="false" aria-controls="group-calculator" tabindex="-1">Calculator</button>
+    </div>
 
-    <section class="input-card" aria-label="Text input">
-      <div class="label-row">
-        <label for="source-text">Your text</label>
-        <span class="hint">Numbers can be separated by spaces, letters, or symbols</span>
-      </div>
-      <textarea id="source-text" placeholder="For example: scores: 12, -4.5, and 8"></textarea>
-      <div class="actions">
-        <button id="clear-button" type="button">Clear</button>
-      </div>
-    </section>
+    <div class="tool-group" id="group-default" data-group-panel="default" role="tabpanel" aria-labelledby="tab-default">
+      <section class="input-card" aria-label="Text input">
+        <div class="label-row">
+          <label for="source-text">Your text</label>
+          <span class="hint">Numbers can be separated by spaces, letters, or symbols</span>
+        </div>
+        <textarea id="source-text" placeholder="For example: scores: 12, -4.5, and 8"></textarea>
+        <div class="actions">
+          <button id="clear-button" type="button">Clear</button>
+        </div>
+      </section>
 
-    <section class="results" aria-label="Number results" aria-live="polite">
-      <div class="result"><span class="result-name">Total Count</span><output id="count">0</output></div>
-      <div class="result"><span class="result-name">Sum</span><output id="sum">—</output></div>
-      <div class="result"><span class="result-name">Min</span><output id="min">—</output></div>
-      <div class="result"><span class="result-name">Avg</span><output id="avg">—</output></div>
-      <div class="result"><span class="result-name">Max</span><output id="max">—</output></div>
-    </section>
+      <section class="results" aria-label="Number results" aria-live="polite">
+        <div class="result"><span class="result-name">Total Count</span><output id="count">0</output></div>
+        <div class="result"><span class="result-name">Sum</span><output id="sum">—</output></div>
+        <div class="result"><span class="result-name">Min</span><output id="min">—</output></div>
+        <div class="result"><span class="result-name">Avg</span><output id="avg">—</output></div>
+        <div class="result"><span class="result-name">Max</span><output id="max">—</output></div>
+      </section>
 
-    <section class="count-filter-card" aria-labelledby="matching-count-title">
-      <h2 id="matching-count-title">Matching Count</h2>
-      <div class="count-filter-controls">
-        <div class="control-field">
-          <label for="count-type">Count type</label>
-          <select id="count-type">
-            <option value="none">Not count</option>
-            <option value="lte">≤ (less than or equal to)</option>
-            <option value="gte">≥ (greater than or equal to)</option>
-            <option value="between">Between (inclusive)</option>
-          </select>
+      <section class="count-filter-card" aria-labelledby="matching-count-title">
+        <h2 id="matching-count-title">Matching Count</h2>
+        <div class="count-filter-controls">
+          <div class="control-field">
+            <label for="count-type">Count type</label>
+            <select id="count-type">
+              <option value="none">Not count</option>
+              <option value="lte">≤ (less than or equal to)</option>
+              <option value="gte">≥ (greater than or equal to)</option>
+              <option value="between">Between (inclusive)</option>
+            </select>
+          </div>
+          <div class="threshold-fields" id="threshold-fields" hidden>
+            <div class="control-field" id="single-threshold-field">
+              <label for="single-threshold">Threshold</label>
+              <input id="single-threshold" type="number" step="any" inputmode="decimal">
+            </div>
+            <div class="control-field" id="min-threshold-field" hidden>
+              <label for="min-threshold">Min boundary</label>
+              <input id="min-threshold" type="number" step="any" inputmode="decimal">
+            </div>
+            <div class="control-field" id="max-threshold-field" hidden>
+              <label for="max-threshold">Max boundary</label>
+              <input id="max-threshold" type="number" step="any" inputmode="decimal">
+            </div>
+          </div>
         </div>
-        <div class="threshold-fields" id="threshold-fields" hidden>
-          <div class="control-field" id="single-threshold-field">
-            <label for="single-threshold">Threshold</label>
-            <input id="single-threshold" type="number" step="any" inputmode="decimal">
-          </div>
-          <div class="control-field" id="min-threshold-field" hidden>
-            <label for="min-threshold">Min boundary</label>
-            <input id="min-threshold" type="number" step="any" inputmode="decimal">
-          </div>
-          <div class="control-field" id="max-threshold-field" hidden>
-            <label for="max-threshold">Max boundary</label>
-            <input id="max-threshold" type="number" step="any" inputmode="decimal">
-          </div>
-        </div>
-      </div>
-      <p class="matching-result">Matching numbers <output id="matching-count">—</output></p>
-    </section>
+        <p class="matching-result">Matching numbers <output id="matching-count">—</output></p>
+      </section>
+    </div>
 
-    <section class="calculator-card" aria-labelledby="calculator-title">
-      <h2 id="calculator-title">Calculator</h2>
-      <label class="hint" for="calculator-expression">Enter one expression per line. Use +, -, *, /, parentheses, and ^ for powers.</label>
-      <textarea id="calculator-expression" aria-label="Math expression" placeholder="For example: (2 + 3) ^ 2 / 5"></textarea>
-      <div class="calculator-result"><span>Results</span><output id="calculator-output" aria-live="polite"></output></div>
-    </section>
+    <div class="tool-group" id="group-unit-conversion" data-group-panel="unit-conversion" role="tabpanel" aria-labelledby="tab-unit-conversion" hidden>
+      <section class="conversion-card" aria-labelledby="conversion-title">
+        <h2 id="conversion-title">Unit Conversion</h2>
+        <div class="conversion-list">
+          <div class="conversion-row">
+            <span class="conversion-category">Coordinates</span>
+            <div class="control-field">
+              <label for="coordinates-original">Original format</label>
+              <input id="coordinates-original" type="text" autocomplete="off" placeholder="49.5359°N, 120.5174°E" aria-label="Coordinates in original format">
+            </div>
+            <div class="control-field">
+              <label for="coordinates-standard">Standard (latitude, longitude)</label>
+              <input id="coordinates-standard" type="text" readonly aria-label="Standard coordinates: latitude, tab, longitude">
+            </div>
+          </div>
+          <div class="conversion-row">
+            <span class="conversion-category">Temperature</span>
+            <div class="control-field">
+              <label for="kelvin-value">Kelvin</label>
+              <input id="kelvin-value" type="number" step="any" inputmode="decimal" aria-label="Kelvin (convert to Celsius)">
+            </div>
+            <div class="control-field">
+              <label for="celsius-from-kelvin">Celsius</label>
+              <input id="celsius-from-kelvin" type="number" step="any" inputmode="decimal" aria-label="Celsius (convert from Kelvin)">
+            </div>
+          </div>
+          <div class="conversion-row">
+            <span class="conversion-category">Temperature</span>
+            <div class="control-field">
+              <label for="fahrenheit-value">Fahrenheit</label>
+              <input id="fahrenheit-value" type="number" step="any" inputmode="decimal" aria-label="Fahrenheit (convert to Celsius)">
+            </div>
+            <div class="control-field">
+              <label for="celsius-from-fahrenheit">Celsius</label>
+              <input id="celsius-from-fahrenheit" type="number" step="any" inputmode="decimal" aria-label="Celsius (convert from Fahrenheit)">
+            </div>
+          </div>
+          <div class="conversion-row">
+            <span class="conversion-category">Length</span>
+            <div class="control-field">
+              <label for="feet-value">Feet</label>
+              <input id="feet-value" type="number" step="any" inputmode="decimal" aria-label="Feet (convert to centimeters)">
+            </div>
+            <div class="control-field">
+              <label for="centimeters-from-feet">Centimeter</label>
+              <input id="centimeters-from-feet" type="number" step="any" inputmode="decimal" aria-label="Centimeters (convert from feet)">
+            </div>
+          </div>
+          <div class="conversion-row">
+            <span class="conversion-category">Length</span>
+            <div class="control-field">
+              <label for="inch-value">Inch</label>
+              <input id="inch-value" type="number" step="any" inputmode="decimal" aria-label="Inches (convert to centimeters)">
+            </div>
+            <div class="control-field">
+              <label for="centimeters-from-inch">Centimeter</label>
+              <input id="centimeters-from-inch" type="number" step="any" inputmode="decimal" aria-label="Centimeters (convert from inches)">
+            </div>
+          </div>
+          <div class="conversion-row">
+            <span class="conversion-category">Weight</span>
+            <div class="control-field">
+              <label for="pound-value">Pound</label>
+              <input id="pound-value" type="number" step="any" inputmode="decimal" aria-label="Pounds (convert to kilograms)">
+            </div>
+            <div class="control-field">
+              <label for="kilogram-from-pound">Kilogram</label>
+              <input id="kilogram-from-pound" type="number" step="any" inputmode="decimal" aria-label="Kilograms (convert from pounds)">
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
 
-    <section class="conversion-card" aria-labelledby="conversion-title">
-      <h2 id="conversion-title">Unit Conversion</h2>
-      <div class="conversion-list">
-        <div class="conversion-row">
-          <span class="conversion-category">Coordinates</span>
+    <div class="tool-group" id="group-surface-distance" data-group-panel="surface-distance" role="tabpanel" aria-labelledby="tab-surface-distance" hidden>
+      <section class="conversion-card" aria-labelledby="distance-title">
+        <h2 id="distance-title">Distance Between Coordinates</h2>
+        <div class="distance-fields">
           <div class="control-field">
-            <label for="coordinates-original">Original format</label>
-            <input id="coordinates-original" type="text" autocomplete="off" placeholder="49.5359°N, 120.5174°E" aria-label="Coordinates in original format">
+            <label for="distance-coordinate-one">Coordinate 1 (latitude, tab, longitude)</label>
+            <input id="distance-coordinate-one" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="-33.8688&#9;151.2093" aria-describedby="distance-hint" aria-label="First coordinate, latitude then a tab then longitude">
           </div>
           <div class="control-field">
-            <label for="coordinates-standard">Standard (latitude, longitude)</label>
-            <input id="coordinates-standard" type="text" readonly aria-label="Standard coordinates: latitude, tab, longitude">
-          </div>
-        </div>
-        <div class="conversion-row">
-          <span class="conversion-category">Temperature</span>
-          <div class="control-field">
-            <label for="kelvin-value">Kelvin</label>
-            <input id="kelvin-value" type="number" step="any" inputmode="decimal" aria-label="Kelvin (convert to Celsius)">
-          </div>
-          <div class="control-field">
-            <label for="celsius-from-kelvin">Celsius</label>
-            <input id="celsius-from-kelvin" type="number" step="any" inputmode="decimal" aria-label="Celsius (convert from Kelvin)">
+            <label for="distance-coordinate-two">Coordinate 2 (latitude, tab, longitude)</label>
+            <input id="distance-coordinate-two" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="40.7128&#9;-74.0060" aria-describedby="distance-hint" aria-label="Second coordinate, latitude then a tab then longitude">
           </div>
         </div>
-        <div class="conversion-row">
-          <span class="conversion-category">Temperature</span>
-          <div class="control-field">
-            <label for="fahrenheit-value">Fahrenheit</label>
-            <input id="fahrenheit-value" type="number" step="any" inputmode="decimal" aria-label="Fahrenheit (convert to Celsius)">
-          </div>
-          <div class="control-field">
-            <label for="celsius-from-fahrenheit">Celsius</label>
-            <input id="celsius-from-fahrenheit" type="number" step="any" inputmode="decimal" aria-label="Celsius (convert from Fahrenheit)">
-          </div>
-        </div>
-        <div class="conversion-row">
-          <span class="conversion-category">Length</span>
-          <div class="control-field">
-            <label for="feet-value">Feet</label>
-            <input id="feet-value" type="number" step="any" inputmode="decimal" aria-label="Feet (convert to centimeters)">
-          </div>
-          <div class="control-field">
-            <label for="centimeters-from-feet">Centimeter</label>
-            <input id="centimeters-from-feet" type="number" step="any" inputmode="decimal" aria-label="Centimeters (convert from feet)">
-          </div>
-        </div>
-        <div class="conversion-row">
-          <span class="conversion-category">Length</span>
-          <div class="control-field">
-            <label for="inch-value">Inch</label>
-            <input id="inch-value" type="number" step="any" inputmode="decimal" aria-label="Inches (convert to centimeters)">
-          </div>
-          <div class="control-field">
-            <label for="centimeters-from-inch">Centimeter</label>
-            <input id="centimeters-from-inch" type="number" step="any" inputmode="decimal" aria-label="Centimeters (convert from inches)">
-          </div>
-        </div>
-        <div class="conversion-row">
-          <span class="conversion-category">Weight</span>
-          <div class="control-field">
-            <label for="pound-value">Pound</label>
-            <input id="pound-value" type="number" step="any" inputmode="decimal" aria-label="Pounds (convert to kilograms)">
-          </div>
-          <div class="control-field">
-            <label for="kilogram-from-pound">Kilogram</label>
-            <input id="kilogram-from-pound" type="number" step="any" inputmode="decimal" aria-label="Kilograms (convert from pounds)">
-          </div>
-        </div>
-      </div>
-    </section>
+        <p id="distance-hint" class="distance-hint">Enter or paste each coordinate as latitude, a tab, then longitude. Latitude must be −90 to 90 and longitude −180 to 180.</p>
+        <p class="distance-result"><span id="distance-method">Distance (WGS84 Ellipsoid):</span> <output id="distance-output" aria-live="polite">Enter two valid coordinates.</output></p>
+      </section>
+    </div>
 
-    <section class="conversion-card" aria-labelledby="distance-title">
-      <h2 id="distance-title">Distance Between Coordinates</h2>
-      <div class="distance-fields">
-        <div class="control-field">
-          <label for="distance-coordinate-one">Coordinate 1 (latitude, tab, longitude)</label>
-          <input id="distance-coordinate-one" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="-33.8688&#9;151.2093" aria-describedby="distance-hint" aria-label="First coordinate, latitude then a tab then longitude">
+    <div class="tool-group" id="group-text-conversion" data-group-panel="text-conversion" role="tabpanel" aria-labelledby="tab-text-conversion" hidden>
+      <section class="conversion-card text-conversion-card" aria-labelledby="text-conversion-title">
+        <h2 id="text-conversion-title">Text Conversion</h2>
+        <label for="text-conversion-input">Your text</label>
+        <textarea id="text-conversion-input" placeholder="Enter text to convert"></textarea>
+        <div class="case-buttons" aria-label="Text case conversions">
+          <button type="button" data-case="capitalized">To Capitalized Case</button>
+          <button type="button" data-case="sentence">To Sentence Case</button>
+          <button type="button" data-case="lower">To Lower Case</button>
+          <button type="button" data-case="upper">To Upper Case</button>
         </div>
-        <div class="control-field">
-          <label for="distance-coordinate-two">Coordinate 2 (latitude, tab, longitude)</label>
-          <input id="distance-coordinate-two" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="40.7128&#9;-74.0060" aria-describedby="distance-hint" aria-label="Second coordinate, latitude then a tab then longitude">
+        <div class="text-conversion-result">
+          <div class="text-result-header">
+            <span>Result</span>
+            <button id="copy-text-result" type="button">Copy Result</button>
+          </div>
+          <output id="text-conversion-output" aria-live="polite"></output>
+          <span id="copy-status" role="status" aria-live="polite"></span>
         </div>
-      </div>
-      <p id="distance-hint" class="distance-hint">Enter or paste each coordinate as latitude, a tab, then longitude. Latitude must be −90 to 90 and longitude −180 to 180.</p>
-      <p class="distance-result"><span id="distance-method">Distance (WGS84 Ellipsoid):</span> <output id="distance-output" aria-live="polite">Enter two valid coordinates.</output></p>
-    </section>
+      </section>
+    </div>
 
-    <details class="conversion-card text-conversion-card">
-      <summary id="text-conversion-title">Text Conversion</summary>
-      <label for="text-conversion-input">Your text</label>
-      <textarea id="text-conversion-input" placeholder="Enter text to convert"></textarea>
-      <div class="case-buttons" aria-label="Text case conversions">
-        <button type="button" data-case="capitalized">To Capitalized Case</button>
-        <button type="button" data-case="sentence">To Sentence Case</button>
-        <button type="button" data-case="lower">To Lower Case</button>
-        <button type="button" data-case="upper">To Upper Case</button>
-      </div>
-      <div class="text-conversion-result">
-        <div class="text-result-header">
-          <span>Result</span>
-          <button id="copy-text-result" type="button">Copy Result</button>
+    <div class="tool-group" id="group-color" data-group-panel="color" role="tabpanel" aria-labelledby="tab-color" hidden>
+      <section class="conversion-card" aria-labelledby="color-title">
+        <div class="color-header">
+          <h2 id="color-title">Color</h2>
+          <div class="color-header-meta">
+            <span id="color-copy-status" role="status" aria-live="polite"></span>
+            <span id="color-preview" class="color-preview" aria-hidden="true"></span>
+          </div>
         </div>
-        <output id="text-conversion-output" aria-live="polite"></output>
-        <span id="copy-status" role="status" aria-live="polite"></span>
-      </div>
-    </details>
+
+        <div class="color-inputs">
+          <div class="control-field">
+            <label for="color-hex">Hex Code</label>
+            <input id="color-hex" type="text" autocomplete="off" spellcheck="false" placeholder="#4cc9f0" aria-label="Hex color code">
+          </div>
+          <div class="control-field">
+            <label for="color-rgb">RGB Code</label>
+            <input id="color-rgb" type="text" autocomplete="off" spellcheck="false" placeholder="rgb(76, 201, 240)" aria-label="RGB color code">
+          </div>
+        </div>
+
+        <div class="color-section">
+          <h3>Common Used Colors</h3>
+          <div id="common-colors-grid" class="color-grid"></div>
+        </div>
+
+        <div class="color-section">
+          <h3>Customed Colors</h3>
+          <p class="color-series-title">Cold Series</p>
+          <div id="cold-colors-grid" class="color-grid"></div>
+          <p class="color-series-title">Warm Series</p>
+          <div id="warm-colors-grid" class="color-grid"></div>
+        </div>
+
+        <div class="color-section">
+          <h3>Intermediate Colors</h3>
+          <div class="intermediate-inputs">
+            <div class="control-field">
+              <label for="intermediate-start">Start Hex</label>
+              <input id="intermediate-start" type="text" autocomplete="off" spellcheck="false" placeholder="#f72585" aria-label="Start hex color code">
+            </div>
+            <div class="control-field">
+              <label for="intermediate-end">End Hex</label>
+              <input id="intermediate-end" type="text" autocomplete="off" spellcheck="false" placeholder="#4cc9f0" aria-label="End hex color code">
+            </div>
+            <div class="control-field">
+              <label for="intermediate-count">Intermediate Count</label>
+              <input id="intermediate-count" type="number" min="0" max="500" step="1" inputmode="numeric" placeholder="3" aria-label="Number of intermediate colors">
+            </div>
+          </div>
+          <div class="intermediate-result-header">
+            <span id="intermediate-status">Enter two valid hex colors and an intermediate count.</span>
+            <button id="copy-intermediate-hex" type="button" hidden>Copy All Hex</button>
+          </div>
+          <div id="intermediate-colors-grid" class="color-grid"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="tool-group" id="group-calculator" data-group-panel="calculator" role="tabpanel" aria-labelledby="tab-calculator" hidden>
+      <section class="calculator-card" aria-labelledby="calculator-title">
+        <h2 id="calculator-title">Calculator</h2>
+        <label class="hint" for="calculator-expression">Enter one expression per line. Use +, -, *, /, parentheses, and ^ for powers.</label>
+        <textarea id="calculator-expression" aria-label="Math expression" placeholder="For example: (2 + 3) ^ 2 / 5"></textarea>
+        <div class="calculator-result"><span>Results</span><output id="calculator-output" aria-live="polite"></output></div>
+      </section>
+    </div>
   </main>
 
   <script>
@@ -984,6 +1228,250 @@
       input.focus();
     });
 
+    const colorHexInput = document.querySelector("#color-hex");
+    const colorRgbInput = document.querySelector("#color-rgb");
+    const colorPreview = document.querySelector("#color-preview");
+    const colorCopyStatus = document.querySelector("#color-copy-status");
+
+    function parseHexColor(value) {
+      const cleaned = value.trim().replace(/^#/, "");
+      if (!/^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(cleaned)) return null;
+      const expanded = cleaned.length === 3
+        ? [...cleaned].map(ch => ch + ch).join("")
+        : cleaned;
+      const hex = `#${expanded.toLowerCase()}`;
+      const r = parseInt(expanded.slice(0, 2), 16);
+      const g = parseInt(expanded.slice(2, 4), 16);
+      const b = parseInt(expanded.slice(4, 6), 16);
+      return { r, g, b, hex, rgb: `rgb(${r}, ${g}, ${b})` };
+    }
+
+    function parseRgbColor(value) {
+      const match = value.trim().match(/^(?:rgb\s*\(\s*)?(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*\)?$/i);
+      if (!match) return null;
+      const channels = match.slice(1).map(Number);
+      if (channels.some(channel => !Number.isInteger(channel) || channel < 0 || channel > 255)) return null;
+      const [r, g, b] = channels;
+      const hex = `#${channels.map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
+      return { r, g, b, hex, rgb: `rgb(${r}, ${g}, ${b})` };
+    }
+
+    function setColorPreview(hex) {
+      colorPreview.style.background = hex || "#fcfcfd";
+    }
+
+    colorHexInput.addEventListener("input", () => {
+      const parsed = parseHexColor(colorHexInput.value);
+      colorRgbInput.value = parsed ? parsed.rgb : "";
+      setColorPreview(parsed ? parsed.hex : null);
+    });
+
+    colorRgbInput.addEventListener("input", () => {
+      const parsed = parseRgbColor(colorRgbInput.value);
+      colorHexInput.value = parsed ? parsed.hex : "";
+      setColorPreview(parsed ? parsed.hex : null);
+    });
+
+    const commonColors = [
+      { name: "Black", hex: "#000000" },
+      { name: "White", hex: "#ffffff" },
+      { name: "Gray", hex: "#808080" },
+      { name: "Silver", hex: "#c0c0c0" },
+      { name: "Red", hex: "#ff0000" },
+      { name: "Orange", hex: "#ffa500" },
+      { name: "Yellow", hex: "#ffff00" },
+      { name: "Green", hex: "#008000" },
+      { name: "Cyan", hex: "#00ffff" },
+      { name: "Blue", hex: "#0000ff" },
+      { name: "Purple", hex: "#800080" },
+      { name: "Magenta", hex: "#ff00ff" }
+    ];
+
+    const coldSeriesColors = [
+      "#f72585",
+      "#b5179e",
+      "#7209b7",
+      "#560bad",
+      "#480ca8",
+      "#3a0ca3",
+      "#3f37c9",
+      "#4361ee",
+      "#4895ef",
+      "#4cc9f0"
+    ].map(hex => ({ hex }));
+
+    const warmSeriesColors = [
+      "#d8d174",
+      "#b6c454",
+      "#8ea604",
+      "#f5bb00",
+      "#d76a03",
+      "#bf3100"
+    ].map(hex => ({ hex }));
+
+    let copiedResetTimer = null;
+
+    async function handleColorCopy(button, value) {
+      try {
+        await copyText(value);
+        colorCopyStatus.textContent = `Copied ${value}`;
+        document.querySelectorAll(".color-copy-btn.is-copied").forEach(el => el.classList.remove("is-copied"));
+        button.classList.add("is-copied");
+        clearTimeout(copiedResetTimer);
+        copiedResetTimer = setTimeout(() => button.classList.remove("is-copied"), 1200);
+      } catch {
+        colorCopyStatus.textContent = "Could not copy. Select and copy manually.";
+      }
+    }
+
+    function renderColorGrid(containerSelector, items, { showRgb = true } = {}) {
+      const container = document.querySelector(containerSelector);
+      container.replaceChildren();
+      for (const item of items) {
+        const parsed = parseHexColor(item.hex);
+        if (!parsed) continue;
+
+        const card = document.createElement("div");
+        card.className = "color-item";
+
+        const swatchRow = document.createElement("div");
+        swatchRow.className = "color-swatch-row";
+
+        const swatch = document.createElement("button");
+        swatch.type = "button";
+        swatch.className = "color-swatch";
+        swatch.style.background = parsed.hex;
+        swatch.title = `Load ${parsed.hex} into converter`;
+        swatch.setAttribute("aria-label", `Load ${item.name ? `${item.name} ` : ""}${parsed.hex} into converter`);
+        swatch.addEventListener("click", () => {
+          colorHexInput.value = parsed.hex;
+          colorRgbInput.value = parsed.rgb;
+          setColorPreview(parsed.hex);
+        });
+        swatchRow.append(swatch);
+
+        if (item.name) {
+          const label = document.createElement("span");
+          label.className = "color-swatch-label";
+          label.textContent = item.name;
+          swatchRow.append(label);
+        }
+
+        const hexButton = document.createElement("button");
+        hexButton.type = "button";
+        hexButton.className = "color-copy-btn";
+        hexButton.textContent = parsed.hex;
+        hexButton.title = `Copy ${parsed.hex}`;
+        hexButton.addEventListener("click", () => handleColorCopy(hexButton, parsed.hex));
+
+        card.append(swatchRow, hexButton);
+
+        if (showRgb) {
+          const rgbButton = document.createElement("button");
+          rgbButton.type = "button";
+          rgbButton.className = "color-copy-btn";
+          rgbButton.textContent = parsed.rgb;
+          rgbButton.title = `Copy ${parsed.rgb}`;
+          rgbButton.addEventListener("click", () => handleColorCopy(rgbButton, parsed.rgb));
+          card.append(rgbButton);
+        }
+
+        container.append(card);
+      }
+    }
+
+    const intermediateStartInput = document.querySelector("#intermediate-start");
+    const intermediateEndInput = document.querySelector("#intermediate-end");
+    const intermediateCountInput = document.querySelector("#intermediate-count");
+    const intermediateStatus = document.querySelector("#intermediate-status");
+    const copyIntermediateHexButton = document.querySelector("#copy-intermediate-hex");
+    let generatedIntermediateHexes = [];
+
+    function generateIntermediateColors(startColor, endColor, intermediateCount) {
+      const totalSteps = intermediateCount + 1;
+      const colors = [];
+      for (let step = 0; step <= totalSteps; step++) {
+        const ratio = step / totalSteps;
+        const channels = [
+          Math.round(startColor.r + (endColor.r - startColor.r) * ratio),
+          Math.round(startColor.g + (endColor.g - startColor.g) * ratio),
+          Math.round(startColor.b + (endColor.b - startColor.b) * ratio)
+        ];
+        const hex = `#${channels.map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
+        colors.push({ hex });
+      }
+      return colors;
+    }
+
+    function updateIntermediateColors() {
+      const startColor = parseHexColor(intermediateStartInput.value);
+      const endColor = parseHexColor(intermediateEndInput.value);
+      const rawCount = intermediateCountInput.value.trim();
+      const count = Number(rawCount);
+      const isValidCount = /^\d+$/.test(rawCount) && Number.isInteger(count) && count >= 0 && count <= 500;
+
+      if (!startColor || !endColor || !isValidCount) {
+        generatedIntermediateHexes = [];
+        renderColorGrid("#intermediate-colors-grid", [], { showRgb: false });
+        copyIntermediateHexButton.hidden = true;
+        intermediateStatus.textContent = rawCount !== "" && (!Number.isInteger(count) || count < 0 || count > 500)
+          ? "Enter an intermediate count from 0 to 500."
+          : "Enter two valid hex colors and an intermediate count.";
+        return;
+      }
+
+      const items = generateIntermediateColors(startColor, endColor, count);
+      generatedIntermediateHexes = items.map(item => item.hex);
+      renderColorGrid("#intermediate-colors-grid", items, { showRgb: false });
+      copyIntermediateHexButton.hidden = false;
+      intermediateStatus.textContent = `${items.length} colors (${count} intermediate + 2 endpoints)`;
+    }
+
+    for (const field of [intermediateStartInput, intermediateEndInput, intermediateCountInput]) {
+      field.addEventListener("input", updateIntermediateColors);
+    }
+
+    copyIntermediateHexButton.addEventListener("click", async () => {
+      if (generatedIntermediateHexes.length === 0) return;
+      try {
+        await copyText(generatedIntermediateHexes.join("\n"));
+        colorCopyStatus.textContent = `Copied ${generatedIntermediateHexes.length} hex codes`;
+      } catch {
+        colorCopyStatus.textContent = "Could not copy. Select and copy manually.";
+      }
+    });
+
+    renderColorGrid("#common-colors-grid", commonColors);
+    renderColorGrid("#cold-colors-grid", coldSeriesColors);
+    renderColorGrid("#warm-colors-grid", warmSeriesColors);
+
+    const groupOptions = [...document.querySelectorAll(".group-option[data-group]")];
+    const groupPanels = [...document.querySelectorAll("[data-group-panel]")];
+
+    function selectGroup(groupName) {
+      for (const option of groupOptions) {
+        const isSelected = option.dataset.group === groupName;
+        option.setAttribute("aria-selected", String(isSelected));
+        option.tabIndex = isSelected ? 0 : -1;
+      }
+      for (const panel of groupPanels) {
+        panel.hidden = panel.dataset.groupPanel !== groupName;
+      }
+    }
+
+    groupOptions.forEach((option, index) => {
+      option.addEventListener("click", () => selectGroup(option.dataset.group));
+      option.addEventListener("keydown", event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const direction = event.key === "ArrowRight" ? 1 : -1;
+        const nextOption = groupOptions[(index + direction + groupOptions.length) % groupOptions.length];
+        selectGroup(nextOption.dataset.group);
+        nextOption.focus();
+      });
+    });
+
+    selectGroup(groupOptions[0]?.dataset.group || "default");
     updateSummary();
     updateCalculator();
   </script>
