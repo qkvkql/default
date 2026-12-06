@@ -33,3 +33,10 @@ id | cn_name | date | min | max | avg | data_note
 The Apps Script should execute as you and allow unauthenticated requests, protected by the shared key. Keep the key private. Local settings, including the key, are stored in `settings.json`, which is excluded from Git.
 
 For best performance as the spreadsheet grows toward hundreds of thousands or 1,000,000 rows, enable the **Google Sheets API** service inside the Apps Script editor (**Services > + > Google Sheets API > Add**) before deploying a new version. If it is not enabled, the script still works using its built-in `SpreadsheetApp` fallback.
+
+## Standalone mobile & browser viewer
+
+`mobile_viewer.html` is a single self-contained HTML file for filtering, sorting, viewing column statistics, and copying TSV data directly from Google Sheets without running Python.
+
+- **How to configure**: Open `mobile_viewer.html`, tap the top-right gear icon, and enter your Apps Script `/exec` URL and Shared access key. Settings are stored only in that browser's `localStorage` (not hardcoded in the HTML file).
+- **PC & mobile browsers**: Works directly in PC browsers and Android Edge/Chrome when opened locally or over HTTPS. On iOS (and some Android `file://` viewers where local files restrict `fetch`), host `mobile_viewer.html` on any static HTTPS page (such as GitHub Pages or Cloudflare Pages) and open it in iOS Edge/Chrome/Safari.

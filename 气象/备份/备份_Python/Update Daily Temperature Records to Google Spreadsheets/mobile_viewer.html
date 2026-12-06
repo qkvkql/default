@@ -1,0 +1,1326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101715">
+  <title>Temperature Records · Mobile Viewer</title>
+  <style>
+    :root {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+      color: #e8eee9;
+      background: #101715;
+      font-size: 16px;
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at 50% -15%, #20352b 0, transparent 55%), #101715;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    .shell {
+      width: min(1480px, 92%);
+      margin: 0 auto;
+      padding: 20px 0 36px;
+    }
+
+    .topline {
+      position: relative;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #dce8df;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: .02em;
+    }
+
+    .mark {
+      width: 34px;
+      height: 34px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      background: #c5f277;
+      color: #172417;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .topline-actions {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      color: #738178;
+      font: 11px var(--mono);
+      letter-spacing: .1em;
+    }
+
+    .icon-button {
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 9px;
+      border: 1px solid #2e3b32;
+      background: #17201b;
+      color: #b8c6bc;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .icon-button:hover,
+    .icon-button.is-open {
+      border-color: #9bcb67;
+      color: #c5f277;
+      background: #1e2a23;
+    }
+
+    .icon-close {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 8px;
+      border: 1px solid #35443a;
+      background: #141c17;
+      color: #9eaca3;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .icon-close:hover {
+      color: #e8eee9;
+      border-color: #54695a;
+    }
+
+    .card {
+      margin-top: 18px;
+      padding: 24px 26px;
+      border: 1px solid #2a3730;
+      border-radius: 14px;
+      background: linear-gradient(140deg, #19221d, #171e1a);
+      box-shadow: 0 12px 36px #0003;
+    }
+
+    .card-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: #a5d86b;
+      font: 11px var(--mono);
+      letter-spacing: .14em;
+    }
+
+    .card-heading h1,
+    .card-heading h2 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -.02em;
+    }
+
+    .edit-label {
+      color: #89968d;
+      font: 11px var(--mono);
+      letter-spacing: .08em;
+      text-align: right;
+    }
+
+    .settings-popover {
+      position: absolute;
+      top: calc(100% + 10px);
+      right: 0;
+      z-index: 50;
+      width: min(460px, calc(100vw - 24px));
+      margin-top: 0;
+      padding: 18px 20px;
+      border-color: #3b4b40;
+      box-shadow: 0 20px 48px #000a;
+      font-weight: 400;
+      letter-spacing: 0;
+    }
+
+    .settings-popover .card-heading h2 {
+      font-size: 17px;
+    }
+
+    .settings-form {
+      display: grid;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .settings-form label {
+      display: grid;
+      gap: 6px;
+      color: #bdc9bf;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .settings-form input {
+      width: 100%;
+      height: 44px;
+      padding: 0 12px;
+      border: 1px solid #35443a;
+      border-radius: 8px;
+      outline: none;
+      background: #111814;
+      color: #e0e8e1;
+      font: 16px var(--mono);
+    }
+
+    .settings-form input:focus {
+      border-color: #9bcb67;
+      box-shadow: 0 0 0 3px #b6eb651b;
+    }
+
+    .settings-form .micro {
+      margin: 0;
+    }
+
+    .notice {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border: 1px solid #3d4b40;
+      border-radius: 8px;
+      background: #1b261e;
+      color: #cad7cd;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .notice.error {
+      border-color: #694b3e;
+      background: #291f1b;
+      color: #edc7b1;
+    }
+
+    .query-form {
+      display: grid;
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .query-controls {
+      display: grid;
+      grid-template-columns: auto minmax(220px, 1.4fr) minmax(175px, 1fr) minmax(175px, 1fr);
+      gap: 14px;
+      align-items: end;
+    }
+
+    .filter-group,
+    .query-field {
+      display: grid;
+      gap: 8px;
+    }
+
+    .field-label,
+    .query-field > span {
+      color: #bdc9bf;
+      font-size: 15px;
+      font-weight: 500;
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 4px;
+      border: 1px solid #35443a;
+      border-radius: 8px;
+      background: #111814;
+      gap: 4px;
+      min-height: 48px;
+      align-items: center;
+    }
+
+    .segment {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .segment input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .segment span {
+      padding: 8px 14px;
+      border-radius: 6px;
+      color: #9eaca3;
+      font: 500 14px var(--mono);
+      white-space: nowrap;
+      transition: background-color .15s ease, color .15s ease;
+    }
+
+    .segment input:checked + span {
+      background: #26352b;
+      color: #c5f277;
+    }
+
+    /* >=16px prevents automatic input zoom on iOS browsers */
+    .query-field input {
+      width: 100%;
+      height: 48px;
+      padding: 0 14px;
+      border: 1px solid #35443a;
+      border-radius: 8px;
+      outline: none;
+      background: #111814;
+      color: #e0e8e1;
+      font: 16px var(--mono);
+    }
+
+    .query-field input:focus {
+      border-color: #9bcb67;
+      box-shadow: 0 0 0 3px #b6eb651b;
+    }
+
+    .query-field input::placeholder,
+    .settings-form input::placeholder {
+      color: #657269;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .button {
+      min-height: 46px;
+      padding: 0 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border: 0;
+      border-radius: 8px;
+      font: 600 15px inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .button.primary {
+      background: #c5f277;
+      color: #182218;
+    }
+
+    .button.primary:hover {
+      background: #d2ff89;
+    }
+
+    .button.secondary {
+      background: #26322a;
+      color: #d8e0d9;
+      border: 1px solid #3b4a3f;
+    }
+
+    .button:disabled {
+      opacity: .38;
+      cursor: not-allowed;
+    }
+
+    .settings-popover .button {
+      min-height: 42px;
+      padding: 0 14px;
+      font-size: 14px;
+    }
+
+    .query-results {
+      margin-top: 22px;
+    }
+
+    .query-meta {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .query-meta strong {
+      color: #c5f277;
+      font-size: 24px;
+    }
+
+    .query-meta span {
+      color: #9eaca3;
+      font-size: 15px;
+    }
+
+    .query-stats {
+      margin-bottom: 14px;
+      padding: 12px 16px;
+      border: 1px solid #2e3b32;
+      border-radius: 9px;
+      background: #131a16;
+      font-size: 15px;
+    }
+
+    .query-stats summary {
+      cursor: pointer;
+      color: #a5d86b;
+      font-weight: 500;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .stats-grid {
+      display: grid;
+      gap: 12px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #26312a;
+    }
+
+    .stat-group {
+      display: grid;
+      gap: 6px;
+    }
+
+    .stat-title {
+      margin: 0;
+      color: #bdc9bf;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .stat-count {
+      margin-left: 6px;
+      color: #7e8d83;
+      font: 12px var(--mono);
+    }
+
+    .stat-values {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      color: #9eaca3;
+      font: 14px var(--mono);
+    }
+
+    .stat-values strong {
+      color: #e5eee5;
+      font-weight: 600;
+    }
+
+    .table-wrap {
+      width: 100%;
+      max-height: 60vh;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid #2d3931;
+      border-radius: 8px;
+    }
+
+    .table-wrap table {
+      width: 100%;
+      border-collapse: collapse;
+      white-space: nowrap;
+      font-size: 15px;
+    }
+
+    .table-wrap th,
+    .table-wrap td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid #26312a;
+    }
+
+    .table-wrap th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 0;
+      background: #1c271f;
+      color: #a5d86b;
+      font: 13px var(--mono);
+      letter-spacing: .04em;
+    }
+
+    .table-wrap td {
+      color: #d4ded6;
+    }
+
+    .table-wrap tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .sort-header {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      letter-spacing: inherit;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .sort-header:hover {
+      background: #233127;
+      color: #d2ff89;
+    }
+
+    .sort-header.is-active {
+      color: #e5eee5;
+    }
+
+    .sort-indicator {
+      font-size: 12px;
+      opacity: .75;
+    }
+
+    .sort-header.is-active .sort-indicator {
+      color: #c5f277;
+      opacity: 1;
+    }
+
+    .help {
+      margin: 14px 0 0;
+      color: #9eaca3;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .micro {
+      margin: 12px 0 0;
+      color: #7e8d83;
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    code {
+      font: 11px var(--mono);
+      color: #bdcfbd;
+      background: #202a24;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid #26312a;
+      color: #68766d;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 980px) {
+      .query-controls {
+        grid-template-columns: 1fr 1fr;
+      }
+      .filter-group {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .shell {
+        width: calc(100% - 20px);
+        padding: 14px 0 28px;
+      }
+      .badge {
+        display: none;
+      }
+      .card {
+        padding: 18px 15px;
+      }
+      .card-heading {
+        align-items: flex-start;
+      }
+      .edit-label {
+        font-size: 10px;
+      }
+      .query-controls {
+        grid-template-columns: 1fr;
+      }
+      .segmented {
+        width: 100%;
+      }
+      .segment {
+        flex: 1;
+        justify-content: center;
+      }
+      .segment span {
+        width: 100%;
+        text-align: center;
+        padding: 9px 8px;
+        font-size: 13px;
+      }
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+      }
+      .actions .button {
+        padding: 0 14px;
+      }
+      .settings-popover .actions {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topline">
+      <span class="mark">TR</span>
+      <span>Temperature Records</span>
+      <div class="topline-actions">
+        <span class="badge">MOBILE VIEWER</span>
+        <button
+          type="button"
+          id="settings-toggle"
+          class="icon-button"
+          aria-expanded="false"
+          aria-controls="settings-popover"
+          aria-label="Connection settings"
+          title="Connection settings"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+
+      <section id="settings-popover" class="card settings-popover" role="dialog" aria-labelledby="settings-title" hidden>
+        <div class="card-heading">
+          <div>
+            <p class="eyebrow">CONNECTION</p>
+            <h2 id="settings-title">Apps Script endpoint</h2>
+          </div>
+          <button type="button" id="settings-close" class="icon-close" aria-label="Close settings" title="Close">&times;</button>
+        </div>
+        <form id="settings-form" class="settings-form">
+          <label>
+            Apps Script web app URL
+            <input id="apps-script-url" name="apps_script_url" type="url" placeholder="https://script.google.com/macros/s/.../exec" spellcheck="false" autocomplete="off">
+          </label>
+          <label>
+            Shared access key
+            <input id="apps-script-key" name="apps_script_key" type="password" placeholder="The ACCESS_KEY configured in Apps Script" spellcheck="false" autocomplete="off">
+          </label>
+          <p class="micro">Saved only in this browser's <code>localStorage</code>. Nothing is hardcoded in this HTML file.</p>
+          <div class="actions">
+            <button type="submit" class="button primary">Save settings</button>
+            <button type="button" id="settings-ping" class="button secondary">Check connection</button>
+          </div>
+        </form>
+      </section>
+    </header>
+
+    <div id="global-notice" class="notice" hidden></div>
+
+    <section class="card query-card" aria-labelledby="query-heading">
+      <div class="card-heading">
+        <div>
+          <p class="eyebrow">SPREADSHEET VIEW</p>
+          <h1 id="query-heading">View filtered data</h1>
+        </div>
+        <span class="edit-label">7 COLUMNS · SORTABLE</span>
+      </div>
+
+      <form id="query-form" class="query-form">
+        <div class="query-controls">
+          <div class="filter-group">
+            <span class="field-label">Filter group</span>
+            <div class="segmented" role="radiogroup" aria-label="Filter group">
+              <label class="segment">
+                <input type="radio" name="filter_by" value="id">
+                <span>id + date range</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="filter_by" value="cn_name" checked>
+                <span>cn_name + date range</span>
+              </label>
+            </div>
+          </div>
+
+          <label class="query-field">
+            <span id="query-keyword-label">Station name keyword (cn_name)</span>
+            <input id="query-keyword" name="keyword" type="text" placeholder="e.g. 北京" autocomplete="off">
+          </label>
+
+          <label class="query-field">
+            <span>Start date (inclusive)</span>
+            <input id="query-start-date" name="start_date" type="text" placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" maxlength="10" inputmode="numeric" autocomplete="off">
+          </label>
+
+          <label class="query-field">
+            <span>End date (inclusive)</span>
+            <input id="query-end-date" name="end_date" type="text" placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" maxlength="10" inputmode="numeric" autocomplete="off">
+          </label>
+        </div>
+
+        <div class="actions">
+          <button type="submit" id="query-submit" class="button primary">Filter records</button>
+          <button type="button" id="query-copy" class="button secondary" title="Copy current result table as TSV (including headers)" disabled>Copy</button>
+          <button type="button" id="query-reset" class="button secondary">Clear</button>
+        </div>
+      </form>
+
+      <div id="query-error" class="notice error" hidden></div>
+
+      <div id="query-results" class="query-results" hidden>
+        <div class="query-meta">
+          <strong id="query-count">0</strong>
+          <span id="query-meta-label">matching records from Google Sheet</span>
+        </div>
+
+        <details id="query-stats" class="query-stats" hidden>
+          <summary>Column statistics (min / max / avg)</summary>
+          <div class="stats-grid">
+            <div class="stat-group" data-stat-col="min">
+              <p class="stat-title">For column <code>min</code>: <span class="stat-count"></span></p>
+              <div class="stat-values">
+                <span>min: <strong data-stat="min">—</strong></span>
+                <span>max: <strong data-stat="max">—</strong></span>
+                <span>avg: <strong data-stat="avg">—</strong></span>
+              </div>
+            </div>
+            <div class="stat-group" data-stat-col="max">
+              <p class="stat-title">For column <code>max</code>: <span class="stat-count"></span></p>
+              <div class="stat-values">
+                <span>min: <strong data-stat="min">—</strong></span>
+                <span>max: <strong data-stat="max">—</strong></span>
+                <span>avg: <strong data-stat="avg">—</strong></span>
+              </div>
+            </div>
+            <div class="stat-group" data-stat-col="avg">
+              <p class="stat-title">For column <code>avg</code>: <span class="stat-count"></span></p>
+              <div class="stat-values">
+                <span>min: <strong data-stat="min">—</strong></span>
+                <span>max: <strong data-stat="max">—</strong></span>
+                <span>avg: <strong data-stat="avg">—</strong></span>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <div class="table-wrap">
+          <table id="query-table">
+            <thead>
+              <tr>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="id"><span>id</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="cn_name"><span>cn_name</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="date"><span>date</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="min"><span>min</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="max"><span>max</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="avg"><span>avg</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-header" data-col="data_note"><span>data_note</span><span class="sort-indicator" aria-hidden="true">↕</span></button></th>
+              </tr>
+            </thead>
+            <tbody id="query-tbody"></tbody>
+          </table>
+        </div>
+        <p id="query-empty" class="help" hidden>No records match those filter criteria.</p>
+      </div>
+    </section>
+
+    <footer>
+      Standalone viewer · Queries Google Apps Script directly from your browser · Settings are stored locally in this device's browser storage
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'tr_mobile_viewer_settings_v1';
+      const columns = ['id', 'cn_name', 'date', 'min', 'max', 'avg', 'data_note'];
+
+      const settingsToggle = document.getElementById('settings-toggle');
+      const settingsPopover = document.getElementById('settings-popover');
+      const settingsClose = document.getElementById('settings-close');
+      const settingsForm = document.getElementById('settings-form');
+      const urlInput = document.getElementById('apps-script-url');
+      const keyInput = document.getElementById('apps-script-key');
+      const pingBtn = document.getElementById('settings-ping');
+      const globalNotice = document.getElementById('global-notice');
+
+      const form = document.getElementById('query-form');
+      const keywordLabel = document.getElementById('query-keyword-label');
+      const keywordInput = document.getElementById('query-keyword');
+      const startInput = document.getElementById('query-start-date');
+      const endInput = document.getElementById('query-end-date');
+      const submitBtn = document.getElementById('query-submit');
+      const copyBtn = document.getElementById('query-copy');
+      const resetBtn = document.getElementById('query-reset');
+      const errorBox = document.getElementById('query-error');
+      const resultsBox = document.getElementById('query-results');
+      const countEl = document.getElementById('query-count');
+      const metaLabel = document.getElementById('query-meta-label');
+      const statsBox = document.getElementById('query-stats');
+      const statGroups = Array.from(document.querySelectorAll('#query-stats .stat-group'));
+      const tableWrap = resultsBox.querySelector('.table-wrap');
+      const tbody = document.getElementById('query-tbody');
+      const emptyEl = document.getElementById('query-empty');
+      const sortButtons = Array.from(document.querySelectorAll('#query-table .sort-header'));
+
+      let currentRecords = [];
+      let sortState = { col: null, dir: 'asc' };
+      let copyResetTimer = null;
+
+      const getTodayIso = () => {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      };
+
+      const loadSettings = () => {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return { url: '', key: '' };
+          const parsed = JSON.parse(raw);
+          return {
+            url: String((parsed && parsed.url) || '').trim(),
+            key: String((parsed && parsed.key) || '').trim(),
+          };
+        } catch (_) {
+          return { url: '', key: '' };
+        }
+      };
+
+      const saveSettings = (url, key) => {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ url, key }));
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
+
+      const showNotice = (message, isError = false) => {
+        if (!message) {
+          globalNotice.hidden = true;
+          return;
+        }
+        globalNotice.textContent = message;
+        globalNotice.classList.toggle('error', isError);
+        globalNotice.hidden = false;
+      };
+
+      const setSettingsOpen = (open) => {
+        settingsPopover.hidden = !open;
+        settingsToggle.setAttribute('aria-expanded', String(open));
+        settingsToggle.classList.toggle('is-open', open);
+      };
+
+      const syncSettingsInputs = () => {
+        const saved = loadSettings();
+        urlInput.value = saved.url;
+        keyInput.value = saved.key;
+      };
+
+      const readSettingsFromInputs = () => {
+        const url = urlInput.value.trim();
+        const key = keyInput.value.trim();
+        if (!url) {
+          throw new Error('Tap the top-right settings icon and save your Apps Script web app URL first.');
+        }
+        if (!url.startsWith('https://script.google.com/macros/s/') || !url.endsWith('/exec')) {
+          throw new Error('The Apps Script URL should be the deployed web app URL ending in /exec.');
+        }
+        if (!key) {
+          throw new Error('Tap the top-right settings icon and save your Shared access key first.');
+        }
+        return { url, key };
+      };
+
+      // Use text/plain to send a CORS simple request without triggering OPTIONS preflight on Apps Script.
+      const callAppsScript = async (payload, overrideSettings = null) => {
+        const { url, key } = overrideSettings || readSettingsFromInputs();
+        let response;
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ ...payload, accessKey: key }),
+          });
+        } catch (err) {
+          if (window.location.protocol === 'file:') {
+            throw new Error(
+              'This mobile browser blocked a network request from a local file:// page. Open this HTML file via an HTTPS page (e.g., GitHub Pages or Cloudflare Pages) or a local HTTP server.'
+            );
+          }
+          throw new Error(`Could not reach Apps Script: ${err.message || err}`);
+        }
+
+        if (!response.ok) {
+          throw new Error(`Apps Script returned HTTP ${response.status}.`);
+        }
+
+        let result;
+        try {
+          result = await response.json();
+        } catch (err) {
+          throw new Error(`Apps Script returned an unreadable response: ${err.message || err}`);
+        }
+        if (!result || typeof result !== 'object' || !result.ok) {
+          throw new Error((result && result.error) || 'Apps Script did not accept the request.');
+        }
+        return result;
+      };
+
+      const isValidIsoDate = (value) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const [y, m, d] = value.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return (
+          dt.getUTCFullYear() === y &&
+          dt.getUTCMonth() + 1 === m &&
+          dt.getUTCDate() === d
+        );
+      };
+
+      const decodeRecords = (result) => {
+        if (Array.isArray(result.rows)) {
+          const cols = Array.isArray(result.columns) && result.columns.length > 0 ? result.columns : columns;
+          return result.rows.map((row) => {
+            const obj = {};
+            cols.forEach((col, idx) => {
+              obj[col] = idx < row.length && row[idx] !== null && row[idx] !== undefined ? row[idx] : '';
+            });
+            return obj;
+          });
+        }
+        return Array.isArray(result.records) ? result.records : [];
+      };
+
+      const getFilterBy = () => {
+        const checked = form.querySelector('input[name="filter_by"]:checked');
+        return checked ? checked.value : 'cn_name';
+      };
+
+      const syncFilterLabels = () => {
+        if (getFilterBy() === 'id') {
+          keywordLabel.textContent = 'Station ID (id)';
+          keywordInput.placeholder = 'precise id';
+        } else {
+          keywordLabel.textContent = 'Station name keyword (cn_name)';
+          keywordInput.placeholder = 'e.g. 北京';
+        }
+      };
+
+      const isEmptyCell = (value) => value === null || value === undefined || String(value).trim() === '';
+
+      const parseExactDecimal = (rawValue) => {
+        if (rawValue === null || rawValue === undefined) return null;
+        const text = String(rawValue).trim();
+        if (!text) return null;
+        const match = /^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(text);
+        if (!match) return null;
+
+        const sign = match[1] === '-' ? -1n : 1n;
+        const intPart = match[2] || '0';
+        const fracPart = match[3] !== undefined ? match[3] : (match[4] || '');
+        const exp = match[5] ? parseInt(match[5], 10) : 0;
+
+        let digitsStr = intPart + fracPart;
+        let scale = fracPart.length - exp;
+        if (scale < 0) {
+          digitsStr += '0'.repeat(-scale);
+          scale = 0;
+        }
+        digitsStr = digitsStr.replace(/^0+/, '') || '0';
+        const absDigits = BigInt(digitsStr);
+        return {
+          sign: absDigits === 0n ? 1n : sign,
+          absDigits,
+          scale,
+          display: text,
+        };
+      };
+
+      const formatAvgTwoDecimals = (signedSum, totalScale, count) => {
+        if (count === 0) return '—';
+        const isNeg = signedSum < 0n;
+        const absSum = isNeg ? -signedSum : signedSum;
+        const numerator = absSum * 100n;
+        const denominator = BigInt(count) * (10n ** BigInt(totalScale));
+        let quotient = numerator / denominator;
+        const remainder = numerator % denominator;
+        if (remainder * 2n >= denominator) {
+          quotient += 1n;
+        }
+        const intOut = quotient / 100n;
+        const fracOut = String(quotient % 100n).padStart(2, '0');
+        const prefix = isNeg && quotient !== 0n ? '-' : '';
+        return `${prefix}${intOut}.${fracOut}`;
+      };
+
+      const computeColumnStats = (records, col) => {
+        const parsed = [];
+        let maxScale = 0;
+        records.forEach((record) => {
+          const item = parseExactDecimal(record[col]);
+          if (item) {
+            parsed.push(item);
+            if (item.scale > maxScale) maxScale = item.scale;
+          }
+        });
+        if (parsed.length === 0) {
+          return { min: '—', max: '—', avg: '—', count: 0 };
+        }
+
+        let minItem = null;
+        let maxItem = null;
+        let minScaled = 0n;
+        let maxScaled = 0n;
+        let sumScaled = 0n;
+
+        parsed.forEach((item) => {
+          const factor = 10n ** BigInt(maxScale - item.scale);
+          const scaled = item.sign * item.absDigits * factor;
+          sumScaled += scaled;
+          if (minItem === null || scaled < minScaled) {
+            minScaled = scaled;
+            minItem = item;
+          }
+          if (maxItem === null || scaled > maxScaled) {
+            maxScaled = scaled;
+            maxItem = item;
+          }
+        });
+
+        return {
+          min: minItem.display,
+          max: maxItem.display,
+          avg: formatAvgTwoDecimals(sumScaled, maxScale, parsed.length),
+          count: parsed.length,
+        };
+      };
+
+      const renderStats = (records) => {
+        if (records.length === 0) {
+          statsBox.hidden = true;
+          return;
+        }
+        statGroups.forEach((group) => {
+          const col = group.dataset.statCol;
+          const stats = computeColumnStats(records, col);
+          group.querySelector('[data-stat="min"]').textContent = stats.min;
+          group.querySelector('[data-stat="max"]').textContent = stats.max;
+          group.querySelector('[data-stat="avg"]').textContent = stats.avg;
+          group.querySelector('.stat-count').textContent = `(${stats.count}/${records.length} non-empty)`;
+        });
+        statsBox.hidden = false;
+      };
+
+      const compareRecords = (a, b, col, dir) => {
+        const valA = a[col];
+        const valB = b[col];
+        const aEmpty = isEmptyCell(valA);
+        const bEmpty = isEmptyCell(valB);
+        if (aEmpty && bEmpty) return 0;
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+
+        let cmp = 0;
+        if (col === 'min' || col === 'max' || col === 'avg') {
+          cmp = Number(valA) - Number(valB);
+        } else if (col === 'id') {
+          const numA = Number(valA);
+          const numB = Number(valB);
+          if (Number.isFinite(numA) && Number.isFinite(numB)) {
+            cmp = numA - numB;
+          } else {
+            cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+          }
+        } else if (col === 'date') {
+          cmp = String(valA).localeCompare(String(valB));
+        } else {
+          cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return dir === 'asc' ? cmp : -cmp;
+      };
+
+      const updateSortHeaders = () => {
+        sortButtons.forEach((btn) => {
+          const col = btn.dataset.col;
+          const th = btn.closest('th');
+          const indicator = btn.querySelector('.sort-indicator');
+          const active = sortState.col === col;
+          btn.classList.toggle('is-active', active);
+          if (active) {
+            th.setAttribute('aria-sort', sortState.dir === 'asc' ? 'ascending' : 'descending');
+            indicator.textContent = sortState.dir === 'asc' ? '▲' : '▼';
+          } else {
+            th.setAttribute('aria-sort', 'none');
+            indicator.textContent = '↕';
+          }
+        });
+      };
+
+      const getDisplayedRecords = () => {
+        const rows = currentRecords.slice();
+        if (sortState.col) {
+          rows.sort((a, b) => compareRecords(a, b, sortState.col, sortState.dir));
+        }
+        return rows;
+      };
+
+      const sanitizeTsvCell = (value) => {
+        if (value === null || value === undefined) return '';
+        return String(value).replace(/[\t\r\n]+/g, ' ');
+      };
+
+      const buildResultTsv = (records) => {
+        const lines = [columns.join('\t')];
+        records.forEach((record) => {
+          lines.push(columns.map((col) => sanitizeTsvCell(record[col])).join('\t'));
+        });
+        return lines.join('\n');
+      };
+
+      const copyTextToClipboard = async (text) => {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const helper = document.createElement('textarea');
+        helper.value = text;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(helper);
+        if (!ok) {
+          throw new Error('Clipboard copy is not available in this browser.');
+        }
+      };
+
+      const renderTable = () => {
+        const rows = getDisplayedRecords();
+        tbody.textContent = '';
+        rows.forEach((record) => {
+          const tr = document.createElement('tr');
+          columns.forEach((col) => {
+            const td = document.createElement('td');
+            const value = record[col];
+            td.textContent = value === null || value === undefined ? '' : String(value);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+
+        countEl.textContent = String(rows.length);
+        metaLabel.textContent = rows.length === 1 ? 'matching record from Google Sheet' : 'matching records from Google Sheet';
+        renderStats(currentRecords);
+        tableWrap.hidden = rows.length === 0;
+        emptyEl.hidden = rows.length !== 0;
+        copyBtn.disabled = rows.length === 0;
+        resultsBox.hidden = false;
+        updateSortHeaders();
+      };
+
+      // Initialize default dates and saved settings
+      const todayIso = getTodayIso();
+      startInput.value = todayIso;
+      endInput.value = todayIso;
+      syncSettingsInputs();
+      syncFilterLabels();
+
+      const saved = loadSettings();
+      if (!saved.url || !saved.key) {
+        showNotice('Tap the gear icon at the top right to save your Apps Script URL and Shared access key.', false);
+      }
+
+      settingsToggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setSettingsOpen(settingsPopover.hidden);
+      });
+
+      settingsClose.addEventListener('click', () => {
+        setSettingsOpen(false);
+        settingsToggle.focus();
+      });
+
+      document.addEventListener('click', (event) => {
+        if (!settingsPopover.hidden && !settingsPopover.contains(event.target) && !settingsToggle.contains(event.target)) {
+          setSettingsOpen(false);
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !settingsPopover.hidden) {
+          setSettingsOpen(false);
+          settingsToggle.focus();
+        }
+      });
+
+      settingsForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const url = urlInput.value.trim();
+        const key = keyInput.value.trim();
+        const savedOk = saveSettings(url, key);
+        setSettingsOpen(false);
+        showNotice(
+          savedOk
+            ? 'Connection settings saved in this browser.'
+            : 'Settings applied for this session (browser storage is unavailable).',
+          false
+        );
+      });
+
+      pingBtn.addEventListener('click', async () => {
+        pingBtn.disabled = true;
+        pingBtn.textContent = 'Checking...';
+        try {
+          const current = readSettingsFromInputs();
+          saveSettings(current.url, current.key);
+          const result = await callAppsScript({ action: 'ping' }, current);
+          setSettingsOpen(false);
+          showNotice(`Connected successfully to ${result.spreadsheetName || 'Google Spreadsheet'}.`, false);
+        } catch (err) {
+          showNotice(err.message || 'Connection failed.', true);
+        } finally {
+          pingBtn.disabled = false;
+          pingBtn.textContent = 'Check connection';
+        }
+      });
+
+      form.querySelectorAll('input[name="filter_by"]').forEach((radio) => {
+        radio.addEventListener('change', syncFilterLabels);
+      });
+
+      sortButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const col = btn.dataset.col;
+          if (sortState.col === col) {
+            sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            sortState = { col, dir: 'asc' };
+          }
+          renderTable();
+        });
+      });
+
+      copyBtn.addEventListener('click', async () => {
+        const rows = getDisplayedRecords();
+        if (rows.length === 0) return;
+        try {
+          await copyTextToClipboard(buildResultTsv(rows));
+          copyBtn.textContent = 'Copied!';
+          if (copyResetTimer) clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+          }, 1800);
+        } catch (err) {
+          errorBox.textContent = err.message || 'Could not copy table to clipboard.';
+          errorBox.hidden = false;
+        }
+      });
+
+      resetBtn.addEventListener('click', () => {
+        keywordInput.value = '';
+        startInput.value = '';
+        endInput.value = '';
+        currentRecords = [];
+        sortState = { col: null, dir: 'asc' };
+        errorBox.hidden = true;
+        resultsBox.hidden = true;
+        statsBox.hidden = true;
+        copyBtn.disabled = true;
+        copyBtn.textContent = 'Copy';
+        updateSortHeaders();
+      });
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        errorBox.hidden = true;
+        globalNotice.hidden = true;
+
+        const filterBy = getFilterBy();
+        const keyword = keywordInput.value.trim();
+        const startDate = startInput.value.trim();
+        const endDate = endInput.value.trim();
+
+        try {
+          if (startDate && !isValidIsoDate(startDate)) {
+            throw new Error('Start date must be a valid YYYY-MM-DD date.');
+          }
+          if (endDate && !isValidIsoDate(endDate)) {
+            throw new Error('End date must be a valid YYYY-MM-DD date.');
+          }
+          if (startDate && endDate && startDate > endDate) {
+            throw new Error('Start date cannot be after end date.');
+          }
+          if (!keyword && !startDate && !endDate) {
+            throw new Error('Enter a keyword or select at least one date.');
+          }
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Loading...';
+
+          const result = await callAppsScript({
+            action: 'query',
+            filterBy,
+            keyword,
+            startDate,
+            endDate,
+          });
+          currentRecords = decodeRecords(result);
+          sortState = { col: null, dir: 'asc' };
+          renderTable();
+        } catch (err) {
+          errorBox.textContent = err.message || 'Could not load records from Google Sheet.';
+          errorBox.hidden = false;
+          resultsBox.hidden = true;
+          copyBtn.disabled = true;
+          const stored = loadSettings();
+          if (!stored.url || !stored.key) {
+            setSettingsOpen(true);
+          }
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Filter records';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
