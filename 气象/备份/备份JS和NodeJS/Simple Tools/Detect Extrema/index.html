@@ -25,15 +25,22 @@
     }
 
     main {
-      width: min(100%, 860px);
-      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(200px, 1fr) minmax(0, 860px) minmax(200px, 1fr);
+      align-items: start;
+      gap: 16px;
+      width: 100%;
     }
 
     .group-bar {
+      position: sticky;
+      top: 14px;
+      justify-self: end;
+      width: 200px;
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 6px;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
       border: 1px solid #e1e5eb;
       border-radius: 12px;
       background: #fff;
@@ -41,14 +48,14 @@
     }
 
     .group-option {
-      flex: 1 1 auto;
-      padding: 9px 14px;
+      width: 100%;
+      padding: 9px 12px;
       border: 1px solid transparent;
       border-radius: 8px;
       color: #596372;
       background: transparent;
       font-weight: 600;
-      text-align: center;
+      text-align: left;
       white-space: nowrap;
       transition: background-color .15s, color .15s, border-color .15s;
     }
@@ -64,8 +71,12 @@
       border-color: #202631;
     }
 
+    .tool-panels {
+      min-width: 0;
+    }
+
     .tool-group {
-      margin-top: 14px;
+      margin-top: 0;
     }
 
     .tool-group > :first-child {
@@ -531,6 +542,44 @@
       font-size: .85rem;
     }
 
+    @media (max-width: 1120px) {
+      main { grid-template-columns: 200px minmax(0, 1fr); }
+    }
+
+    @media (max-width: 720px) {
+      main { grid-template-columns: 1fr; }
+      .group-bar {
+        position: static;
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+      .group-option {
+        flex: 1 1 auto;
+        width: auto;
+        text-align: center;
+      }
+    }
+
+    .day-counter-fields {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .day-counter-fields .control-field {
+      min-width: 0;
+    }
+
+    .day-counter-fields input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .92rem;
+    }
+
+    @media (max-width: 520px) {
+      .day-counter-fields { grid-template-columns: 1fr; }
+    }
+
     @media (max-width: 620px) {
       .intermediate-inputs { grid-template-columns: 1fr; }
     }
@@ -556,15 +605,17 @@
 </head>
 <body>
   <main>
-    <div class="group-bar" role="tablist" aria-label="Tool groups">
+    <div class="group-bar" role="tablist" aria-label="Tool groups" aria-orientation="vertical">
       <button class="group-option" type="button" role="tab" id="tab-default" data-group="default" aria-selected="true" aria-controls="group-default" tabindex="0">Default</button>
       <button class="group-option" type="button" role="tab" id="tab-unit-conversion" data-group="unit-conversion" aria-selected="false" aria-controls="group-unit-conversion" tabindex="-1">Unit Conversion</button>
       <button class="group-option" type="button" role="tab" id="tab-surface-distance" data-group="surface-distance" aria-selected="false" aria-controls="group-surface-distance" tabindex="-1">Surface Distance</button>
       <button class="group-option" type="button" role="tab" id="tab-text-conversion" data-group="text-conversion" aria-selected="false" aria-controls="group-text-conversion" tabindex="-1">Text Conversion</button>
       <button class="group-option" type="button" role="tab" id="tab-color" data-group="color" aria-selected="false" aria-controls="group-color" tabindex="-1">Color</button>
+      <button class="group-option" type="button" role="tab" id="tab-day-counter" data-group="day-counter" aria-selected="false" aria-controls="group-day-counter" tabindex="-1">Day Counter</button>
       <button class="group-option" type="button" role="tab" id="tab-calculator" data-group="calculator" aria-selected="false" aria-controls="group-calculator" tabindex="-1">Calculator</button>
     </div>
 
+    <div class="tool-panels">
     <div class="tool-group" id="group-default" data-group-panel="default" role="tabpanel" aria-labelledby="tab-default">
       <section class="input-card" aria-label="Text input">
         <div class="label-row">
@@ -789,6 +840,24 @@
       </section>
     </div>
 
+    <div class="tool-group" id="group-day-counter" data-group-panel="day-counter" role="tabpanel" aria-labelledby="tab-day-counter" hidden>
+      <section class="conversion-card" aria-labelledby="day-counter-title">
+        <h2 id="day-counter-title">Day Counter</h2>
+        <div class="day-counter-fields">
+          <div class="control-field">
+            <label for="day-counter-start">Start Date (YYYY-MM-DD)</label>
+            <input id="day-counter-start" type="text" autocomplete="off" spellcheck="false" placeholder="YYYY-MM-DD" aria-describedby="day-counter-hint" aria-label="Start date in YYYY-MM-DD format">
+          </div>
+          <div class="control-field">
+            <label for="day-counter-end">End Date (YYYY-MM-DD)</label>
+            <input id="day-counter-end" type="text" autocomplete="off" spellcheck="false" placeholder="YYYY-MM-DD" aria-describedby="day-counter-hint" aria-label="End date in YYYY-MM-DD format">
+          </div>
+        </div>
+        <p id="day-counter-hint" class="distance-hint">Enter dates strictly in YYYY-MM-DD format.</p>
+        <p class="distance-result"><span>Result:</span> <output id="day-counter-output" aria-live="polite">Enter two valid YYYY-MM-DD dates.</output></p>
+      </section>
+    </div>
+
     <div class="tool-group" id="group-calculator" data-group-panel="calculator" role="tabpanel" aria-labelledby="tab-calculator" hidden>
       <section class="calculator-card" aria-labelledby="calculator-title">
         <h2 id="calculator-title">Calculator</h2>
@@ -796,6 +865,7 @@
         <textarea id="calculator-expression" aria-label="Math expression" placeholder="For example: (2 + 3) ^ 2 / 5"></textarea>
         <div class="calculator-result"><span>Results</span><output id="calculator-output" aria-live="polite"></output></div>
       </section>
+    </div>
     </div>
   </main>
 
@@ -1445,6 +1515,83 @@
     renderColorGrid("#cold-colors-grid", coldSeriesColors);
     renderColorGrid("#warm-colors-grid", warmSeriesColors);
 
+    const dayCounterStartInput = document.querySelector("#day-counter-start");
+    const dayCounterEndInput = document.querySelector("#day-counter-end");
+    const dayCounterOutput = document.querySelector("#day-counter-output");
+
+    function formatLocalDate(date) {
+      const year = String(date.getFullYear()).padStart(4, "0");
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    }
+
+    function parseStrictIsoDate(value) {
+      const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return null;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const date = new Date(0);
+      date.setUTCFullYear(year, month - 1, day);
+      date.setUTCHours(0, 0, 0, 0);
+      if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+      ) {
+        return null;
+      }
+      return date.getTime();
+    }
+
+    function calculateDayDifference(startValue, endValue) {
+      const startMs = parseStrictIsoDate(startValue);
+      const endMs = parseStrictIsoDate(endValue);
+      if (startMs === null || endMs === null) return null;
+      const msPerDay = 86_400_000;
+      const passedDays = Math.round((endMs - startMs) / msPerDay);
+      const inclusiveDays = Math.abs(passedDays) + 1;
+      return { passedDays, inclusiveDays };
+    }
+
+    function formatDayLabel(count) {
+      return Math.abs(count) === 1 ? "day" : "days";
+    }
+
+    function updateDayCounter() {
+      const startRaw = dayCounterStartInput.value;
+      const endRaw = dayCounterEndInput.value;
+      const result = calculateDayDifference(startRaw, endRaw);
+
+      if (!result) {
+        const hasInput = startRaw.trim() !== "" || endRaw.trim() !== "";
+        const invalidStart = startRaw.trim() !== "" && parseStrictIsoDate(startRaw) === null;
+        const invalidEnd = endRaw.trim() !== "" && parseStrictIsoDate(endRaw) === null;
+        const text = hasInput && (invalidStart || invalidEnd)
+          ? "Invalid date. Use strictly YYYY-MM-DD format."
+          : "Enter two valid YYYY-MM-DD dates.";
+        dayCounterOutput.value = text;
+        dayCounterOutput.textContent = text;
+        return;
+      }
+
+      const { passedDays, inclusiveDays } = result;
+      const text = passedDays >= 0
+        ? `${passedDays} consecutive ${formatDayLabel(passedDays)} passed (${inclusiveDays} consecutive ${formatDayLabel(inclusiveDays)} inclusive)`
+        : `${passedDays} consecutive ${formatDayLabel(passedDays)} passed (end date is ${Math.abs(passedDays)} ${formatDayLabel(passedDays)} before start date; ${inclusiveDays} consecutive ${formatDayLabel(inclusiveDays)} inclusive)`;
+      dayCounterOutput.value = text;
+      dayCounterOutput.textContent = text;
+    }
+
+    const currentIsoDate = formatLocalDate(new Date());
+    dayCounterStartInput.placeholder = currentIsoDate;
+    dayCounterEndInput.placeholder = currentIsoDate;
+    dayCounterStartInput.value = currentIsoDate;
+    dayCounterEndInput.value = currentIsoDate;
+    dayCounterStartInput.addEventListener("input", updateDayCounter);
+    dayCounterEndInput.addEventListener("input", updateDayCounter);
+
     const groupOptions = [...document.querySelectorAll(".group-option[data-group]")];
     const groupPanels = [...document.querySelectorAll("[data-group-panel]")];
 
@@ -1462,9 +1609,11 @@
     groupOptions.forEach((option, index) => {
       option.addEventListener("click", () => selectGroup(option.dataset.group));
       option.addEventListener("keydown", event => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const isNext = event.key === "ArrowDown" || event.key === "ArrowRight";
+        const isPrev = event.key === "ArrowUp" || event.key === "ArrowLeft";
+        if (!isNext && !isPrev) return;
         event.preventDefault();
-        const direction = event.key === "ArrowRight" ? 1 : -1;
+        const direction = isNext ? 1 : -1;
         const nextOption = groupOptions[(index + direction + groupOptions.length) % groupOptions.length];
         selectGroup(nextOption.dataset.group);
         nextOption.focus();
@@ -1472,6 +1621,7 @@
     });
 
     selectGroup(groupOptions[0]?.dataset.group || "default");
+    updateDayCounter();
     updateSummary();
     updateCalculator();
   </script>
