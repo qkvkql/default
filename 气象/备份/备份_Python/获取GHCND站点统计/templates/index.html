@@ -852,6 +852,17 @@
                                 <button class="small-btn" onclick="getMultiStationSubset()">Get Subset</button>
                                 <button class="small-btn" onclick="removeMultiStationSubset()">Remove Subset</button>
                                 <button class="small-btn" onclick="addMultiStationSubset()">Add Subset</button>
+                                <button type="button" class="small-btn" onclick="toggleMultiStationIdSetControls()">Get Subset From ID Set</button>
+                            </div>
+                        </div>
+                        <div id="multiStationIdSetControls" class="record-controls" style="display:none; margin-bottom: 10px;">
+                            <div class="control-group">
+                                <input type="file" id="multiStationIdSetFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Station ID set Excel file">
+                                <select id="multiStationIdSetColumn" aria-label="Station ID column" style="width:auto; padding:5px;" disabled>
+                                    <option value="">Select ID column</option>
+                                </select>
+                                <button type="button" id="multiStationIdSetSubmit" class="small-btn" onclick="getMultiStationSubsetFromIdSet()" disabled>Submit</button>
+                                <span id="multiStationIdSetStatus" role="status" aria-live="polite" style="font-size:0.9em; color:#555;"></span>
                             </div>
                         </div>
                         <div style="margin-bottom: 10px;">
@@ -1048,8 +1059,6 @@
         const XLSX_STATION_COUNT = "{{ t('params.xlsx_stations') }}";
         const XLSX_DAILY_ROWS = "{{ t('params.xlsx_daily_rows') }}";
         const CONSECUTIVE_RANGE_TO = "{{ t('params.to') }}";
-        const CONSECUTIVE_DAY_LABEL = "{{ t('details_page.day', count=1) }}";
-        const CONSECUTIVE_DAYS_LABEL = "{{ t('details_page.days', count=2) }}";
         const ADVANCED_COPY_SUCCESS = "{{ t('advanced_stats.copy_8_success') }}";
         const ADVANCED_RESULT_COPY_SUCCESS = "{{ t('advanced_stats.copy_result_success') }}";
     </script>

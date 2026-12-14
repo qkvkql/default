@@ -445,6 +445,11 @@ select {
     background-color: #218838;
 }
 
+.small-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 /* ... (Tables - No Changes) ... */
 .table-responsive {
     width: 100%;

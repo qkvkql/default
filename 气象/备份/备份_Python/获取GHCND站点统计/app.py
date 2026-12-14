@@ -849,6 +849,45 @@ def upload_xlsx():
     except Exception as exc:
         return jsonify({'status': 'error', 'message': f'Could not read workbook: {exc}'}), 400
 
+@app.route('/api/multi-stations/id-set-columns', methods=['POST'])
+@advanced_permission_required
+@csrf.exempt
+def multi_stations_id_set_columns():
+    uploaded = request.files.get('file')
+    if not uploaded or not uploaded.filename.lower().endswith('.xlsx'):
+        return jsonify({'status': 'error', 'message': 'Please select an .xlsx file.'}), 400
+    try:
+        frame = pd.read_excel(uploaded, engine='openpyxl', nrows=0)
+    except Exception as exc:
+        return jsonify({'status': 'error', 'message': f'Could not read workbook: {exc}'}), 400
+    return jsonify({'status': 'ok', 'columns': [str(col) for col in frame.columns]})
+
+
+@app.route('/api/multi-stations/id-set-values', methods=['POST'])
+@advanced_permission_required
+@csrf.exempt
+def multi_stations_id_set_values():
+    uploaded = request.files.get('file')
+    if not uploaded or not uploaded.filename.lower().endswith('.xlsx'):
+        return jsonify({'status': 'error', 'message': 'Please select an .xlsx file.'}), 400
+    column = request.form.get('column', '')
+    if not column:
+        return jsonify({'status': 'error', 'message': 'Please select an ID column.'}), 400
+    try:
+        frame = pd.read_excel(uploaded, engine='openpyxl', dtype=str)
+        frame.columns = [str(col) for col in frame.columns]
+    except Exception as exc:
+        return jsonify({'status': 'error', 'message': f'Could not read workbook: {exc}'}), 400
+    if column not in frame.columns:
+        return jsonify({'status': 'error', 'message': 'Selected column was not found in the workbook.'}), 400
+    selected = frame[column]
+    if isinstance(selected, pd.DataFrame):
+        selected = selected.iloc[:, 0]
+    series = selected.dropna().astype(str).str.strip().str.replace(r'\.0$', '', regex=True)
+    ids = list(dict.fromkeys(val for val in series if val))
+    return jsonify({'status': 'ok', 'ids': ids})
+
+
 # --- TRACKING ---
 def get_ip_location(ip1):
     ip = '127.0.0.1'

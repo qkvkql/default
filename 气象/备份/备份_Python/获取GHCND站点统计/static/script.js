@@ -250,6 +250,10 @@ document.addEventListener('DOMContentLoaded', () => {
     updateColdHotCalendarMonthDefault();
     updateAdvancedStatLabels();
     updateDayDropdown(); // Initialize day dropdown on page load
+    const idSetFileInput = document.getElementById('multiStationIdSetFile');
+    if (idSetFileInput) {
+        idSetFileInput.addEventListener('change', loadMultiStationIdSetColumns);
+    }
 });
 
 function updateColdHotCalendarMonthDefault() {
@@ -906,6 +910,142 @@ function addMultiStationSubset() {
     else showToast(`Added ${addedCount} station${addedCount === 1 ? '' : 's'}.`);
 }
 
+function setMultiStationIdSetControlDisabled(control, isDisabled) {
+    if (!control) return;
+    control.disabled = isDisabled;
+    control.dataset.xlsxOriginalDisabled = isDisabled ? 'true' : 'false';
+}
+
+function setMultiStationIdSetStatus(message, isError = false) {
+    const statusEl = document.getElementById('multiStationIdSetStatus');
+    if (!statusEl) return;
+    statusEl.textContent = message;
+    statusEl.style.color = isError ? '#dc3545' : '#555';
+}
+
+function toggleMultiStationIdSetControls() {
+    const controls = document.getElementById('multiStationIdSetControls');
+    if (!controls) return;
+    controls.style.display = controls.style.display === 'none' ? 'flex' : 'none';
+}
+
+function guessMultiStationIdSetColumn(columns) {
+    const preferred = ['station id', 'station_id', 'stationid', 'station number', 'station_number', 'id', '台站号', '区站号', '站号', '站点编号', '站点id'];
+    for (const candidate of preferred) {
+        const match = columns.find(col => String(col).trim().toLowerCase() === candidate);
+        if (match !== undefined) return match;
+    }
+    return '';
+}
+
+async function loadMultiStationIdSetColumns() {
+    const fileInput = document.getElementById('multiStationIdSetFile');
+    const columnSelect = document.getElementById('multiStationIdSetColumn');
+    const submitBtn = document.getElementById('multiStationIdSetSubmit');
+    if (!fileInput || !columnSelect || !submitBtn) return;
+
+    columnSelect.innerHTML = '<option value="">Select ID column</option>';
+    setMultiStationIdSetControlDisabled(columnSelect, true);
+    setMultiStationIdSetControlDisabled(submitBtn, true);
+
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+        setMultiStationIdSetStatus('');
+        return;
+    }
+
+    setMultiStationIdSetStatus('Reading columns...');
+    const form = new FormData();
+    form.append('file', file);
+    try {
+        const response = await fetch('/api/multi-stations/id-set-columns', { method: 'POST', body: form });
+        const result = await response.json();
+        if (!response.ok || result.status !== 'ok') {
+            throw new Error(result.message || 'Could not read workbook columns.');
+        }
+        const columns = Array.isArray(result.columns) ? result.columns : [];
+        if (columns.length === 0) {
+            setMultiStationIdSetStatus('No columns found in the workbook.', true);
+            return;
+        }
+        columnSelect.innerHTML = '';
+        columns.forEach(col => {
+            const option = document.createElement('option');
+            option.value = col;
+            option.textContent = col;
+            columnSelect.appendChild(option);
+        });
+        const guessed = guessMultiStationIdSetColumn(columns);
+        if (guessed) columnSelect.value = guessed;
+        setMultiStationIdSetControlDisabled(columnSelect, false);
+        setMultiStationIdSetControlDisabled(submitBtn, false);
+        setMultiStationIdSetStatus('');
+    } catch (err) {
+        setMultiStationIdSetStatus(err.message || 'Could not read workbook columns.', true);
+    }
+}
+
+async function getMultiStationSubsetFromIdSet() {
+    const fileInput = document.getElementById('multiStationIdSetFile');
+    const columnSelect = document.getElementById('multiStationIdSetColumn');
+    const submitBtn = document.getElementById('multiStationIdSetSubmit');
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    const column = columnSelect ? columnSelect.value : '';
+
+    if (!file) {
+        setMultiStationIdSetStatus('Please select an .xlsx file.', true);
+        return;
+    }
+    if (!column) {
+        setMultiStationIdSetStatus('Please select an ID column.', true);
+        return;
+    }
+    if (currentMultiStations.length === 0) {
+        setMultiStationIdSetStatus('No stations in the current displayed list.', true);
+        showToast('No stations in the current displayed list.');
+        return;
+    }
+
+    setMultiStationIdSetControlDisabled(submitBtn, true);
+    setMultiStationIdSetStatus('Comparing...');
+    const form = new FormData();
+    form.append('file', file);
+    form.append('column', column);
+    try {
+        const response = await fetch('/api/multi-stations/id-set-values', { method: 'POST', body: form });
+        const result = await response.json();
+        if (!response.ok || result.status !== 'ok') {
+            throw new Error(result.message || 'Could not read station IDs from workbook.');
+        }
+        const keywords = Array.from(new Set(
+            (result.ids || []).map(id => String(id).trim().toLocaleLowerCase()).filter(Boolean)
+        ));
+        if (keywords.length === 0) {
+            setMultiStationIdSetStatus('No non-empty IDs found in the selected column.', true);
+            return;
+        }
+
+        const matchedStations = currentMultiStations.filter(st => {
+            const stationId = (st.id || '').toLocaleLowerCase();
+            return keywords.some(keyword => stationId.includes(keyword));
+        });
+
+        currentMultiStations = matchedStations;
+        lastMultiSubsetSource = null;
+        lastMultiSubsetCriteria = null;
+        hasMultiSubsetOperation = true;
+        renderCurrentMultiStations();
+
+        const summary = `Matched ${matchedStations.length} station${matchedStations.length === 1 ? '' : 's'} from ${keywords.length} uploaded ID${keywords.length === 1 ? '' : 's'}.`;
+        setMultiStationIdSetStatus(summary);
+        showToast(summary);
+    } catch (err) {
+        setMultiStationIdSetStatus(err.message || 'Comparison failed.', true);
+    } finally {
+        setMultiStationIdSetControlDisabled(submitBtn, false);
+    }
+}
+
 function sortCurrentMultiStations() {
     const numericColumns = new Set(['lat', 'lon', 'elev', 'dist']);
     const isEmpty = value => value === null || value === undefined || value === '-' ||
@@ -1140,12 +1280,11 @@ function renderMultiStatTable() {
             } else if (metric === 'boundary_date' && result.boundary_detail) {
                 datesCell = escapeHtml(result.boundary_detail);
             } else if (metric.startsWith('consecutive_days_') && result.streaks?.length) {
-                datesCell = result.streaks.map(({ start, end, count, boundary_missing }) => {
-                    const dayLabel = count === 1 ? CONSECUTIVE_DAY_LABEL : CONSECUTIVE_DAYS_LABEL.replace(/^\d+/, count);
+                datesCell = result.streaks.map(({ start, end, boundary_missing }) => {
                     const boundaryWarning = boundary_missing ? ' <span style="color:#dc3545">❓</span>' : '';
                     return start === end
-                        ? `${start} (${dayLabel}${boundaryWarning})`
-                        : `${start} ${CONSECUTIVE_RANGE_TO} ${end} (${dayLabel}${boundaryWarning})`;
+                        ? `${start}${boundaryWarning}`
+                        : `${start} ${CONSECUTIVE_RANGE_TO} ${end}${boundaryWarning}`;
                 }).join(', ');
             } else if (dates.length) {
                 const first = dates[0];
