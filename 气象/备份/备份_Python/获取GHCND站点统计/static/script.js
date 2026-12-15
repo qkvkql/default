@@ -809,7 +809,7 @@ function updateMultiStations() {
     const limitVal = document.getElementById('multiLimitSelect').value;
     const limitLabel = document.getElementById('multiLimitLabel');
     if (limitLabel) limitLabel.textContent = limitVal;
-    fetchData();
+    fetchData(false, { updateMultiStations: true });
 }
 
 function renderCurrentMultiStations() {
@@ -1526,7 +1526,7 @@ function triggerMultiSort(columnName) {
     }
     const loader = document.getElementById('multiStationLoading');
     if (loader) loader.classList.remove('hidden');
-    fetchData(true);
+    fetchData(true, { updateMultiStations: true });
 }
 function sortPeriodTable(column) {
     if (periodSortCol === column) { periodSortDir = (periodSortDir === 'asc') ? 'desc' : 'asc'; }
@@ -1638,7 +1638,8 @@ function renderPeriodTable() {
 }
 
 // --- MAIN FETCH ---
-async function fetchData(keepSort = false) {
+async function fetchData(keepSort = false, options = {}) {
+    const shouldUpdateMultiStations = Boolean(options.updateMultiStations);
     if (!validateDateRange()) return;
     if (!validateValidTemperatureRange()) return;
     const loading = document.getElementById('loading');
@@ -1658,18 +1659,20 @@ async function fetchData(keepSort = false) {
     recordsTbody.innerHTML = '';
     rawMonthlyList = [];
     renderMonthlyList();
-    if (multiTbody) {
-        multiTbody.innerHTML = '';
-        const countEl = document.getElementById('multiStationCount');
-        if (countEl) countEl.innerText = '0';
+    if (shouldUpdateMultiStations) {
+        if (multiTbody) {
+            multiTbody.innerHTML = '';
+            const countEl = document.getElementById('multiStationCount');
+            if (countEl) countEl.innerText = '0';
+        }
+        currentMultiStations = [];
+        originalMultiStations = [];
+        hasMultiSubsetOperation = false;
+        lastMultiSubsetSource = null;
+        lastMultiSubsetCriteria = null;
     }
     rawPeriodStats = [];
     renderPeriodTable();
-    currentMultiStations = [];
-    originalMultiStations = [];
-    hasMultiSubsetOperation = false;
-    lastMultiSubsetSource = null;
-    lastMultiSubsetCriteria = null;
 
     errorMsg.textContent = '';
 
@@ -1749,7 +1752,8 @@ async function fetchData(keepSort = false) {
 
         multi_sort_by: multiSortBy,
         multi_sort_dir: multiSortDir,
-        multi_limit: multiLimit
+        multi_limit: multiLimit,
+        include_multi_stations: shouldUpdateMultiStations
     };
 
     const kmlInput = document.getElementById('kmlUpload');
@@ -1852,7 +1856,7 @@ async function fetchData(keepSort = false) {
         rawMonthlyList = result.monthly_list || [];
         renderMonthlyList();
 
-        if (multiTbody) {
+        if (shouldUpdateMultiStations && multiTbody) {
             if (result.multi_stations && result.multi_stations.length > 0) {
                 currentMultiStations = result.multi_stations;
                 originalMultiStations = result.multi_stations.slice();

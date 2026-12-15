@@ -1506,7 +1506,7 @@ def get_data():
         records_list = pivoted_df.to_dict(orient='records')
 
         multi_stations = []
-        if has_advanced_access and source != 'xlsx':
+        if has_advanced_access and source != 'xlsx' and req.get('include_multi_stations', True):
             center_mode = req.get('center_mode', 'station')
             center_lat_input = req.get('center_lat')
             center_lon_input = req.get('center_lon')
