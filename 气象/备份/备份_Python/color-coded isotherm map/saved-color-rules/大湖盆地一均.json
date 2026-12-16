@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "controlPoints": [
+    {
+      "value": -34,
+      "color": "#ffffff"
+    },
+    {
+      "value": -30,
+      "color": "#f72585"
+    },
+    {
+      "value": -26,
+      "color": "#b5179e"
+    },
+    {
+      "value": -22,
+      "color": "#7209b7"
+    },
+    {
+      "value": -18,
+      "color": "#3a0ca3"
+    }
+  ]
+}

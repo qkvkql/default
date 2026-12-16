@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_from_directory
 from matplotlib.colors import BoundaryNorm, ListedColormap
-from matplotlib.font_manager import FontProperties
+from matplotlib.font_manager import FontProperties, fontManager
 from matplotlib.path import Path as MplPath
 from matplotlib.patches import PathPatch
 from pykrige.ok import OrdinaryKriging
@@ -30,36 +30,105 @@ OUTPUT_DIR = BASE_DIR / "static" / "outputs"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def cjk_font_properties() -> FontProperties | None:
-    """Return an installed font that includes Chinese glyphs, if available."""
-    windows_fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
-    candidates = [
-        windows_fonts / "msyh.ttc",      # Microsoft YaHei
-        windows_fonts / "simhei.ttf",    # SimHei
-        windows_fonts / "simsun.ttc",    # SimSun
-        windows_fonts / "NotoSansSC-VF.ttf",
-    ]
-    for font_path in candidates:
-        if font_path.is_file():
-            return FontProperties(fname=str(font_path))
+def _font_search_dirs() -> list[Path]:
+    """Return existing local font directories on Windows."""
+    dirs = [Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"]
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        dirs.append(Path(local_app_data) / "Microsoft" / "Windows" / "Fonts")
+    return [directory for directory in dirs if directory.is_dir()]
+
+
+def _first_existing_font(filenames: list[str], extra_paths: list[Path] | None = None) -> Path | None:
+    """Return the first existing font file matching the ordered candidate names."""
+    search_dirs = _font_search_dirs()
+    for name in filenames:
+        for directory in search_dirs:
+            candidate = directory / name
+            if candidate.is_file():
+                return candidate
+    for candidate in extra_paths or []:
+        if candidate.is_file():
+            return candidate
     return None
 
 
+def _static_noto_sans_sc(vf_path: Path) -> Path:
+    """Instantiate a static Regular (wght=400) TTF from Noto Sans SC VF for Matplotlib.
+
+    Matplotlib's FreeType backend ignores variable-font weight axes and renders
+    NotoSansSC-VF at its default wght=100 (Thin) unless given a static instance.
+    """
+    cache_dir = BASE_DIR / ".font_cache"
+    cached_path = cache_dir / "NotoSansSC-Regular.ttf"
+    try:
+        if cached_path.is_file() and cached_path.stat().st_mtime >= vf_path.stat().st_mtime:
+            return cached_path
+        from fontTools.ttLib import TTFont
+        from fontTools.varLib.instancer import instantiateVariableFont
+
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        static_font = instantiateVariableFont(TTFont(str(vf_path)), {"wght": 400})
+        tmp_path = cache_dir / f"NotoSansSC-Regular-{os.getpid()}.tmp.ttf"
+        static_font.save(str(tmp_path))
+        tmp_path.replace(cached_path)
+        return cached_path
+    except Exception:
+        return vf_path
+
+
+def _register_font_if_needed(font_path: Path) -> None:
+    """Ensure Matplotlib's font manager knows about a custom or cached font file."""
+    resolved = str(font_path.resolve())
+    if not any(str(Path(entry.fname).resolve()) == resolved for entry in fontManager.ttflist):
+        fontManager.addfont(resolved)
+
+
+def cjk_font_properties() -> FontProperties | None:
+    """Return Google Noto Sans SC as the default CJK/result font, with fallbacks."""
+    static_noto = _first_existing_font([
+        "NotoSansSC-Regular.ttf",
+        "NotoSansSC-Regular.otf",
+        "NotoSansCJKsc-Regular.otf",
+    ])
+    if static_noto is not None:
+        _register_font_if_needed(static_noto)
+        return FontProperties(fname=str(static_noto))
+
+    vf_noto = _first_existing_font([
+        "NotoSansSC-VF.ttf",
+        "NotoSansSC-VariableFont_wght.ttf",
+    ])
+    if vf_noto is not None:
+        resolved_noto = _static_noto_sans_sc(vf_noto)
+        _register_font_if_needed(resolved_noto)
+        return FontProperties(fname=str(resolved_noto))
+
+    for entry in fontManager.ttflist:
+        if entry.name in {"Noto Sans SC", "Noto Sans CJK SC"}:
+            return FontProperties(fname=entry.fname)
+
+    fallback = _first_existing_font([
+        "msyh.ttc",      # Microsoft YaHei
+        "simhei.ttf",    # SimHei
+        "simsun.ttc",    # SimSun
+    ])
+    return FontProperties(fname=str(fallback)) if fallback is not None else None
+
+
 CJK_FONT = cjk_font_properties()
+plt.rcParams["font.family"] = "sans-serif"
+plt.rcParams["font.sans-serif"] = ["Noto Sans SC", "DejaVu Sans"]
 
 
 def mongolian_font_properties() -> FontProperties | None:
     """Return a font with traditional Mongolian script glyphs, if available."""
-    windows_fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
-    candidates = [
-        windows_fonts / "monbaiti.ttf",  # Mongolian Baiti
-        windows_fonts / "NotoSansMongolian-Regular.ttf",
-        windows_fonts / "NotoSansMongolian-VF.ttf",
-    ]
-    for font_path in candidates:
-        if font_path.is_file():
-            return FontProperties(fname=str(font_path))
-    return None
+    font_path = _first_existing_font([
+        "NotoSansMongolian-Regular.ttf",
+        "NotoSansMongolian-VF.ttf",
+        "monbaiti.ttf",  # Mongolian Baiti fallback
+    ])
+    return FontProperties(fname=str(font_path)) if font_path is not None else None
 
 
 MONGOLIAN_FONT = mongolian_font_properties()
@@ -67,16 +136,18 @@ MONGOLIAN_FONT = mongolian_font_properties()
 
 def mongolian_cyrillic_font_properties() -> FontProperties | None:
     """Return a font that contains Mongolian Cyrillic Ө/ө and Ү/ү glyphs."""
-    windows_fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
-    candidates = [
-        windows_fonts / "arial.ttf",
-        windows_fonts / "segoeui.ttf",
-        windows_fonts / "tahoma.ttf",
-    ]
-    for font_path in candidates:
-        if font_path.is_file():
-            return FontProperties(fname=str(font_path))
-    return None
+    dejavu_sans = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
+    font_path = _first_existing_font(
+        ["NotoSans-Regular.ttf"],
+        extra_paths=[dejavu_sans],
+    )
+    if font_path is None:
+        font_path = _first_existing_font([
+            "arial.ttf",
+            "segoeui.ttf",
+            "tahoma.ttf",
+        ])
+    return FontProperties(fname=str(font_path)) if font_path is not None else None
 
 
 MONGOLIAN_CYRILLIC_FONT = mongolian_cyrillic_font_properties()

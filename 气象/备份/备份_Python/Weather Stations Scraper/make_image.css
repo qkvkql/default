@@ -2,14 +2,27 @@
 * {
     box-sizing: border-box;
     font-weight: bold;
+    font-family: 'Noto Sans SC', 'Noto Color Emoji', 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif !important;
 }
 
 body {
     margin: 0;
     padding: 20px;
-    font-family: '等线', 'Segoe UI Emoji', 'Noto Color Emoji', 'Apple Color Emoji', sans-serif;
+    font-family: 'Noto Sans SC', 'Noto Color Emoji', 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif !important;
     background-color: #000000;
     color: white;
+}
+
+/* FONT COPYRIGHT WARNING BANNER */
+.font-warning-banner {
+    background-color: #7f1d1d;
+    color: #fef2f2;
+    border: 2px solid #f87171;
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    font-size: 15px;
+    line-height: 1.5;
 }
 
 /* CONTROLS AREA */

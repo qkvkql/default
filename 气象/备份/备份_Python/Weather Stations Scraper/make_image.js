@@ -44,6 +44,39 @@ const btnToolDecimal = document.getElementById('btn-tool-decimal');
 const btnResetAdjustments = document.getElementById('btn-reset-adjustments');
 const toolStatusHint = document.getElementById('tool-status-hint');
 const collapsedToolIndicator = document.getElementById('collapsed-tool-indicator');
+const fontWarningBanner = document.getElementById('font-warning-banner');
+
+function isFontAvailable(fontName) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+
+    const testText = 'mmmmmmmmmmlli0123456789冷榜最高最低平均气温℃';
+    const baseFonts = ['monospace', 'serif', 'sans-serif'];
+
+    return baseFonts.some(baseFont => {
+        ctx.font = `bold 72px ${baseFont}`;
+        const baseMetrics = ctx.measureText(testText);
+
+        ctx.font = `bold 72px "${fontName}", ${baseFont}`;
+        const targetMetrics = ctx.measureText(testText);
+
+        return targetMetrics.width !== baseMetrics.width
+            || targetMetrics.actualBoundingBoxAscent !== baseMetrics.actualBoundingBoxAscent
+            || targetMetrics.actualBoundingBoxDescent !== baseMetrics.actualBoundingBoxDescent;
+    });
+}
+
+function checkRequiredNotoFont() {
+    if (!fontWarningBanner) return;
+    const hasNotoSansSC = isFontAvailable('Noto Sans SC');
+    fontWarningBanner.style.display = hasNotoSansSC ? 'none' : 'block';
+}
+
+checkRequiredNotoFont();
+if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(checkRequiredNotoFont);
+}
 
 // --- 2. INITIALIZE DROPDOWN ---
 Object.keys(array_of_stations_by_different_filters).forEach(key => {
