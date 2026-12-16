@@ -45,6 +45,65 @@ const btnResetAdjustments = document.getElementById('btn-reset-adjustments');
 const toolStatusHint = document.getElementById('tool-status-hint');
 const collapsedToolIndicator = document.getElementById('collapsed-tool-indicator');
 const fontWarningBanner = document.getElementById('font-warning-banner');
+const dataTable = document.getElementById('data-table');
+const rowPaddingSlider = document.getElementById('row-padding-slider');
+const rowPaddingInput = document.getElementById('row-padding-input');
+const btnRowPaddingDec = document.getElementById('btn-row-padding-dec');
+const btnRowPaddingInc = document.getElementById('btn-row-padding-inc');
+const btnRowPaddingReset = document.getElementById('btn-row-padding-reset');
+const rowHeightDisplay = document.getElementById('row-height-display');
+
+const DEFAULT_ROW_PADDING_Y = 0;
+const MIN_ROW_PADDING_Y = 0;
+const MAX_ROW_PADDING_Y = 30;
+let currentRowPaddingY = DEFAULT_ROW_PADDING_Y;
+
+function updateRowHeightDisplay() {
+    if (!rowHeightDisplay || !dataTable) return;
+    const firstRow = tableBody.querySelector('tr');
+    if (firstRow && firstRow.offsetHeight > 0) {
+        rowHeightDisplay.textContent = `单行约 ${firstRow.offsetHeight}px | 整表总高 ${dataTable.offsetHeight}px`;
+    } else {
+        rowHeightDisplay.textContent = `上下内边距: ${currentRowPaddingY}px`;
+    }
+}
+
+function applyDataRowPadding(value, syncInput = true) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return;
+    const clamped = Math.round(Math.max(MIN_ROW_PADDING_Y, Math.min(MAX_ROW_PADDING_Y, num)));
+    currentRowPaddingY = clamped;
+    if (dataTable) {
+        dataTable.style.setProperty('--data-row-padding-y', `${clamped}px`);
+    }
+    if (rowPaddingSlider) rowPaddingSlider.value = String(clamped);
+    if (syncInput && rowPaddingInput) rowPaddingInput.value = String(clamped);
+    updateRowHeightDisplay();
+}
+
+if (rowPaddingSlider) {
+    rowPaddingSlider.addEventListener('input', (e) => applyDataRowPadding(e.target.value));
+}
+if (rowPaddingInput) {
+    rowPaddingInput.addEventListener('input', (e) => {
+        if (e.target.value === '') return;
+        applyDataRowPadding(e.target.value, false);
+    });
+    rowPaddingInput.addEventListener('change', (e) => {
+        applyDataRowPadding(e.target.value === '' ? DEFAULT_ROW_PADDING_Y : e.target.value, true);
+    });
+}
+if (btnRowPaddingDec) {
+    btnRowPaddingDec.addEventListener('click', () => applyDataRowPadding(currentRowPaddingY - 1));
+}
+if (btnRowPaddingInc) {
+    btnRowPaddingInc.addEventListener('click', () => applyDataRowPadding(currentRowPaddingY + 1));
+}
+if (btnRowPaddingReset) {
+    btnRowPaddingReset.addEventListener('click', () => applyDataRowPadding(DEFAULT_ROW_PADDING_Y));
+}
+
+applyDataRowPadding(DEFAULT_ROW_PADDING_Y);
 
 function isFontAvailable(fontName) {
     const canvas = document.createElement('canvas');
@@ -318,6 +377,8 @@ function loadDataToTable(sourceKey) {
             }
         }
     }
+
+    updateRowHeightDisplay();
 }
 
 function highlightExtremes(whichSource, tbodyRows) {

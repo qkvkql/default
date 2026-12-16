@@ -61,6 +61,19 @@
                     <span id="width-error-msg" class="error-msg"></span>
                 </div>
             </div>
+
+            <div class="row-height-controls" id="row-height-controls-panel">
+                <span class="row-height-label">数据行高度 (垂直内边距):</span>
+                <div class="row-height-inputs">
+                    <button type="button" id="btn-row-padding-dec" class="step-btn" title="减小行高">−</button>
+                    <input type="range" id="row-padding-slider" min="0" max="30" step="1" value="0">
+                    <button type="button" id="btn-row-padding-inc" class="step-btn" title="增大行高">+</button>
+                    <input type="number" id="row-padding-input" min="0" max="30" step="1" value="0">
+                    <span class="unit-label">px</span>
+                    <button type="button" id="btn-row-padding-reset" class="tool-btn-secondary">重置 (0px)</button>
+                    <span id="row-height-display" class="row-height-display"></span>
+                </div>
+            </div>
         </div>
     </div>
 
