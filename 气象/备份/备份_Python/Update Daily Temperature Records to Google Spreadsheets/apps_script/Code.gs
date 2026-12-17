@@ -30,11 +30,14 @@ function doPost(e) {
         spreadsheetId: spreadsheet.getId(),
         spreadsheetName: spreadsheet.getName(),
         sheetsApiEnabled: hasSheetsApi(),
-        supportedActions: ["ping", "upsert", "upsertSort", "query", "scanNameConflicts", "unifyNames"]
+        supportedActions: ["ping", "upsert", "upsertSort", "sortSpreadsheet", "query", "scanNameConflicts", "unifyNames"]
       });
     }
     if (payload.action === "upsert") {
       return jsonResponse(upsertRecords(sheet, spreadsheet, payload.records, Boolean(payload.sortAfterUpsert)));
+    }
+    if (payload.action === "sortSpreadsheet") {
+      return jsonResponse(sortSpreadsheetAction(sheet, spreadsheet));
     }
     if (payload.action === "query") {
       return jsonResponse(queryRecords(sheet, spreadsheet, payload));
@@ -163,6 +166,18 @@ function sortSheetByDateAndId(sheet, spreadsheetId) {
   }
   SpreadsheetApp.flush();
   return true;
+}
+
+function sortSpreadsheetAction(sheet, spreadsheet) {
+  const lastRow = sheet.getLastRow();
+  const rowsSorted = Math.max(0, lastRow - 1);
+  sortSheetByDateAndId(sheet, spreadsheet.getId());
+  return {
+    ok: true,
+    spreadsheetId: spreadsheet.getId(),
+    spreadsheetName: spreadsheet.getName(),
+    rowsSorted: rowsSorted
+  };
 }
 
 function scanIdDateRows(sheet, spreadsheetId, sheetTitle, lastRow, incomingDates, tz) {

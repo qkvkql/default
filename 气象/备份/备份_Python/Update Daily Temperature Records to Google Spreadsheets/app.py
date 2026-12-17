@@ -252,7 +252,7 @@ def connect():
         result = call_apps_script({"action": "ping"})
         spreadsheet_name = result.get("spreadsheetName", "Google Spreadsheet")
         supported = result.get("supportedActions")
-        required_actions = ("scanNameConflicts", "unifyNames", "upsertSort")
+        required_actions = ("scanNameConflicts", "unifyNames", "upsertSort", "sortSpreadsheet")
         if isinstance(supported, list) and all(action in supported for action in required_actions):
             flash(f"Connected successfully to {spreadsheet_name} (latest Apps Script actions active).", "success")
         else:
@@ -544,6 +544,21 @@ def freely_add_records():
                 "total": result.get("total", parsed["total"]),
                 "dates": parsed["dates"],
                 "sorted": bool(result.get("sorted")),
+                "spreadsheetName": result.get("spreadsheetName", ""),
+            }
+        )
+    except ImportProblem as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/sort-spreadsheet")
+def sort_spreadsheet():
+    try:
+        result = call_apps_script_with_upgrade_hint({"action": "sortSpreadsheet"})
+        return jsonify(
+            {
+                "ok": True,
+                "rowsSorted": result.get("rowsSorted", 0),
                 "spreadsheetName": result.get("spreadsheetName", ""),
             }
         )

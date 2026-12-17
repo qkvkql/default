@@ -295,6 +295,7 @@
         <div class="actions">
           <button type="button" id="tsv-check" class="button secondary">Check Columns &amp; Preview</button>
           <button type="submit" id="tsv-submit" class="button primary" disabled>Add Records to Google Sheet</button>
+          <button type="button" id="tsv-sort" class="button secondary">Sort Spreadsheet</button>
           <button type="button" id="tsv-clear" class="button secondary">Clear</button>
         </div>
       </form>
@@ -1068,6 +1069,7 @@
       const textarea = document.getElementById('tsv-input');
       const checkBtn = document.getElementById('tsv-check');
       const submitBtn = document.getElementById('tsv-submit');
+      const sortBtn = document.getElementById('tsv-sort');
       const clearBtn = document.getElementById('tsv-clear');
       const errorBox = document.getElementById('tsv-error');
       const noticeBox = document.getElementById('tsv-notice');
@@ -1082,6 +1084,7 @@
       const MAX_PREVIEW_ROWS = 150;
       let lastParsed = null;
       let isSubmitting = false;
+      let isSorting = false;
 
       const isValidIsoDate = (text) => {
         const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
@@ -1286,15 +1289,20 @@
         });
 
         checkView.hidden = false;
-        submitBtn.disabled = isSubmitting || result.invalidRows.length > 0 || result.validRows.length === 0;
+        submitBtn.disabled = isSubmitting || isSorting || result.invalidRows.length > 0 || result.validRows.length === 0;
       };
 
       const syncBusyState = () => {
-        textarea.disabled = isSubmitting;
-        checkBtn.disabled = isSubmitting;
-        clearBtn.disabled = isSubmitting;
+        const isBusy = isSubmitting || isSorting;
+        textarea.disabled = isBusy;
+        checkBtn.disabled = isBusy;
+        if (sortBtn) {
+          sortBtn.disabled = isBusy;
+          sortBtn.textContent = isSorting ? 'Sorting...' : 'Sort Spreadsheet';
+        }
+        clearBtn.disabled = isBusy;
         submitBtn.textContent = isSubmitting ? 'Updating...' : 'Add Records to Google Sheet';
-        if (isSubmitting) {
+        if (isBusy) {
           submitBtn.disabled = true;
         } else {
           submitBtn.disabled = !lastParsed || lastParsed.empty || lastParsed.invalidRows.length > 0 || lastParsed.validRows.length === 0;
@@ -1310,6 +1318,41 @@
         noticeBox.hidden = true;
         renderCheckView(true);
       });
+
+      if (sortBtn) {
+        sortBtn.addEventListener('click', async () => {
+          errorBox.hidden = true;
+          noticeBox.hidden = true;
+          const confirmed = window.confirm(
+            'Sort the entire Google Sheet by date (earliest first) then id (smallest first)?'
+          );
+          if (!confirmed) return;
+
+          isSorting = true;
+          syncBusyState();
+
+          try {
+            const response = await fetch('{{ url_for("sort_spreadsheet") }}', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: '{}',
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+              throw new Error((data && data.error) || 'Could not sort Google Sheet.');
+            }
+            const sheetLabel = data.spreadsheetName || 'Google Sheet';
+            noticeBox.textContent = `Sorted ${data.rowsSorted || 0} row(s) in ${sheetLabel} by date (earliest first) then id (smallest first).`;
+            noticeBox.hidden = false;
+          } catch (err) {
+            errorBox.textContent = err.message || 'Could not sort Google Sheet.';
+            errorBox.hidden = false;
+          } finally {
+            isSorting = false;
+            syncBusyState();
+          }
+        });
+      }
 
       clearBtn.addEventListener('click', () => {
         textarea.value = '';
