@@ -232,12 +232,16 @@ def generate_html(stations, output_file="站点大全.html"):
     <script>
         if (window.location.hash.startsWith('#station=') || new URLSearchParams(window.location.search).has('station')) {
             document.documentElement.classList.add('detail-mode');
+        } else if (window.location.hash === '#advanced-sort' || new URLSearchParams(window.location.search).get('view') === 'advanced-sort') {
+            document.documentElement.classList.add('advanced-sort-mode');
         }
     </script>
     <style>
         body { font-family: 'Segoe UI', sans-serif; background-color: #f4f6f8; padding: 20px; margin: 0; }
-        html.detail-mode #listView { display: none; }
+        html.detail-mode #listView,
+        html.advanced-sort-mode #listView { display: none; }
         html:not(.detail-mode) #detailView { display: none; }
+        html:not(.advanced-sort-mode) #advancedSortView { display: none; }
         
         /* Control Panel */
         .controls { 
@@ -325,6 +329,14 @@ def generate_html(stations, output_file="站点大全.html"):
         .btn:hover { background-color: #2980b9; }
         .btn-details { background-color: #2c3e50; font-weight: 600; }
         .btn-details:hover { background-color: #1a252f; }
+        .btn-advanced-sort {
+            background-color: #2c3e50;
+            padding: 10px 16px;
+            font-size: 16px;
+            font-weight: 600;
+            border-radius: 5px;
+        }
+        .btn-advanced-sort:hover { background-color: #1a252f; }
         .btn.disabled { 
             background-color: #e0e0e0; color: #a0a0a0; 
             pointer-events: none; cursor: not-allowed;
@@ -488,9 +500,158 @@ def generate_html(stations, output_file="站点大全.html"):
         .detail-empty-val {
             color: #b0b8c1;
         }
+
+        /* Advanced Sort Page Layout */
+        .adv-container {
+            max-width: 1040px;
+            margin: 0 auto;
+        }
+        .adv-panel, .adv-table-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+        .adv-panel-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+        .adv-panel-header h2 {
+            margin: 0;
+            color: #2c3e50;
+            font-size: 1.35em;
+        }
+        .adv-panel-note {
+            color: #666;
+            font-size: 0.9em;
+        }
+        .adv-criteria-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+        .adv-criterion-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            background: #f8fafc;
+            border: 1px solid #e5e9f0;
+            border-radius: 6px;
+        }
+        .adv-priority-label {
+            min-width: 82px;
+            font-weight: 600;
+            color: #34495e;
+            font-size: 0.9em;
+        }
+        .adv-col-select, .adv-dir-select {
+            padding: 8px 10px;
+            font-size: 0.95em;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background: #fff;
+        }
+        .adv-col-select {
+            min-width: 220px;
+        }
+        .adv-row-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: auto;
+        }
+        .btn-subtle {
+            background-color: #e9ecef;
+            color: #2c3e50;
+            font-weight: 600;
+            padding: 7px 11px;
+        }
+        .btn-subtle:hover { background-color: #dee2e6; }
+        .btn-subtle:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .btn-danger-subtle {
+            background-color: #fbeaea;
+            color: #b93838;
+            font-weight: 600;
+            padding: 7px 11px;
+        }
+        .btn-danger-subtle:hover { background-color: #f6d5d5; }
+        .btn-danger-subtle:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .adv-actions-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+        .adv-add-btn {
+            padding: 8px 14px;
+            font-size: 0.92em;
+            font-weight: 600;
+        }
+        .adv-summary {
+            color: #555;
+            font-size: 0.9em;
+            margin-left: auto;
+        }
+        .adv-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .adv-table th, .adv-table td {
+            border-bottom: 1px solid #edf0f3;
+            padding: 10px 12px;
+            text-align: left;
+            vertical-align: middle;
+        }
+        .adv-table th {
+            background: #f8fafc;
+            color: #555;
+            font-size: 0.85em;
+            letter-spacing: 0.03em;
+        }
+        .adv-table tr:hover td {
+            background-color: #fafcff;
+        }
+        .adv-table tr.adv-missing-primary td,
+        .adv-table tr.adv-missing-primary td.adv-col-id {
+            color: #b93838;
+        }
+        .adv-table tr.adv-missing-primary td:empty::before {
+            color: #b93838;
+            opacity: 0.65;
+        }
+        .adv-missing-note {
+            color: #b93838;
+            font-weight: 600;
+        }
+        .adv-col-id {
+            width: 110px;
+            font-variant-numeric: tabular-nums;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+        .adv-table td:empty::before {
+            content: "-";
+            color: #b0b8c1;
+        }
         @media (max-width: 640px) {
             .search-input { width: 100%; box-sizing: border-box; }
             .detail-field-name { width: 130px; }
+            .adv-col-select { min-width: 0; flex: 1 1 160px; }
+            .adv-summary { margin-left: 0; width: 100%; }
         }
     </style>
 </head>
@@ -517,6 +678,7 @@ def generate_html(stations, output_file="站点大全.html"):
                     <option value="asc">Ascending</option>
                     <option value="desc">Descending</option>
                 </select>
+                <a href="#advanced-sort" class="btn btn-advanced-sort">Advanced Sort</a>
             </div>
                    
             <div id="timeDisplay" style="color: #666; font-size: 0.9em;"></div>
@@ -612,6 +774,37 @@ def generate_html(stations, output_file="站点大全.html"):
             <span id="detailTopMeta" class="detail-top-meta"></span>
         </div>
         <div id="detailContent"></div>
+    </div>
+
+    <div id="advancedSortView" class="adv-container">
+        <div class="detail-topbar">
+            <button type="button" class="btn back-btn" onclick="goBackToList()">&larr; Back to Station List</button>
+            <span id="advancedSortTopMeta" class="detail-top-meta"></span>
+        </div>
+        <div class="adv-panel">
+            <div class="adv-panel-header">
+                <h2>Advanced Sort</h2>
+                <span class="adv-panel-note">Read-only multi-column sort across all source Excel columns</span>
+            </div>
+            <div id="advCriteriaList" class="adv-criteria-list"></div>
+            <div class="adv-actions-row">
+                <button type="button" class="btn adv-add-btn" onclick="addAdvancedSortCriterion()">+ Add Criterion</button>
+                <button type="button" class="btn btn-subtle" onclick="resetAdvancedSort()">Reset</button>
+                <span id="advSortSummary" class="adv-summary"></span>
+            </div>
+        </div>
+        <div class="adv-table-card">
+            <table class="adv-table" id="advancedSortTable">
+                <thead>
+                    <tr>
+                        <th>id</th>
+                        <th>cn_name</th>
+                        <th>level1</th>
+                    </tr>
+                </thead>
+                <tbody id="advancedSortBody"></tbody>
+            </table>
+        </div>
     </div>
 
     <script>
@@ -952,15 +1145,290 @@ def generate_html(stations, output_file="站点大全.html"):
             updateAllLinks();
         }}
 
+        // --- 5. Advanced Sort Page ---
+        const STRICT_NUMBER_RE = /^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$/;
+        const COLUMN_INDEX_BY_NAME = new Map(
+            STATION_DETAIL_DATA.columns.map((col, idx) => [col, idx])
+        );
+        const NUMERIC_COLUMNS = new Set(
+            STATION_DETAIL_DATA.columns.filter((col, colIdx) => {{
+                let hasNonEmpty = false;
+                for (const st of STATION_DETAIL_DATA.stations) {{
+                    const val = st.values[colIdx];
+                    if (val === '') continue;
+                    hasNonEmpty = true;
+                    if (!STRICT_NUMBER_RE.test(val) || !Number.isFinite(Number(val))) {{
+                        return false;
+                    }}
+                }}
+                return hasNonEmpty;
+            }})
+        );
+        const TEXT_COLLATOR = new Intl.Collator(['zh-CN', 'zh', 'en'], {{
+            numeric: true,
+            sensitivity: 'variant'
+        }});
+
+        let advancedSortCriteria = [{{ column: '', direction: 'asc' }}];
+        let advancedSortInitialized = false;
+
+        function isAdvancedSortRoute() {{
+            if (window.location.hash === '#advanced-sort') return true;
+            return new URLSearchParams(window.location.search).get('view') === 'advanced-sort';
+        }}
+
+        function compareColumnValues(aVal, bVal, isNumeric, dirSign) {{
+            const aEmpty = aVal == null || String(aVal).trim() === '';
+            const bEmpty = bVal == null || String(bVal).trim() === '';
+            if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+            if (aEmpty) return 0;
+
+            if (isNumeric) {{
+                const diff = Number(aVal) - Number(bVal);
+                if (diff !== 0) return diff * dirSign;
+                return 0;
+            }}
+
+            const cmp = TEXT_COLLATOR.compare(aVal, bVal);
+            if (cmp !== 0) return cmp * dirSign;
+            return 0;
+        }}
+
+        function renderAdvancedSortControls() {{
+            const listEl = document.getElementById('advCriteriaList');
+            listEl.innerHTML = '';
+
+            advancedSortCriteria.forEach((criterion, index) => {{
+                const row = document.createElement('div');
+                row.className = 'adv-criterion-row';
+
+                const label = document.createElement('span');
+                label.className = 'adv-priority-label';
+                label.textContent = index === 0 ? '#1 Sort by' : `#${{index + 1}} Then by`;
+
+                const colSelect = document.createElement('select');
+                colSelect.className = 'adv-col-select';
+                colSelect.setAttribute('aria-label', `Sort column ${{index + 1}}`);
+
+                const emptyOpt = document.createElement('option');
+                emptyOpt.value = '';
+                emptyOpt.textContent = '-- Select column --';
+                colSelect.appendChild(emptyOpt);
+
+                STATION_DETAIL_DATA.columns.forEach(colName => {{
+                    const opt = document.createElement('option');
+                    opt.value = colName;
+                    opt.textContent = colName;
+                    colSelect.appendChild(opt);
+                }});
+                colSelect.value = criterion.column;
+                colSelect.addEventListener('change', () => {{
+                    advancedSortCriteria[index].column = colSelect.value;
+                    renderAdvancedSortControls();
+                    applyAdvancedSort();
+                }});
+
+                const dirSelect = document.createElement('select');
+                dirSelect.className = 'adv-dir-select';
+                dirSelect.setAttribute('aria-label', `Sort direction ${{index + 1}}`);
+                [
+                    ['asc', 'Ascending'],
+                    ['desc', 'Descending']
+                ].forEach(([val, text]) => {{
+                    const opt = document.createElement('option');
+                    opt.value = val;
+                    opt.textContent = text;
+                    dirSelect.appendChild(opt);
+                }});
+                dirSelect.value = criterion.direction;
+                dirSelect.addEventListener('change', () => {{
+                    advancedSortCriteria[index].direction = dirSelect.value;
+                    applyAdvancedSort();
+                }});
+
+                const rowActions = document.createElement('div');
+                rowActions.className = 'adv-row-actions';
+
+                const upBtn = document.createElement('button');
+                upBtn.type = 'button';
+                upBtn.className = 'btn btn-subtle';
+                upBtn.textContent = '↑';
+                upBtn.title = 'Move priority up';
+                upBtn.disabled = index === 0;
+                upBtn.addEventListener('click', () => moveAdvancedSortCriterion(index, -1));
+
+                const downBtn = document.createElement('button');
+                downBtn.type = 'button';
+                downBtn.className = 'btn btn-subtle';
+                downBtn.textContent = '↓';
+                downBtn.title = 'Move priority down';
+                downBtn.disabled = index === advancedSortCriteria.length - 1;
+                downBtn.addEventListener('click', () => moveAdvancedSortCriterion(index, 1));
+
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'btn btn-danger-subtle';
+                removeBtn.textContent = 'Remove';
+                removeBtn.disabled = advancedSortCriteria.length === 1 && !criterion.column;
+                removeBtn.addEventListener('click', () => removeAdvancedSortCriterion(index));
+
+                rowActions.appendChild(upBtn);
+                rowActions.appendChild(downBtn);
+                rowActions.appendChild(removeBtn);
+
+                row.appendChild(label);
+                row.appendChild(colSelect);
+                row.appendChild(dirSelect);
+                row.appendChild(rowActions);
+                listEl.appendChild(row);
+            }});
+        }}
+
+        function addAdvancedSortCriterion() {{
+            advancedSortCriteria.push({{ column: '', direction: 'asc' }});
+            renderAdvancedSortControls();
+            applyAdvancedSort();
+        }}
+
+        function moveAdvancedSortCriterion(index, delta) {{
+            const targetIndex = index + delta;
+            if (targetIndex < 0 || targetIndex >= advancedSortCriteria.length) return;
+            const temp = advancedSortCriteria[index];
+            advancedSortCriteria[index] = advancedSortCriteria[targetIndex];
+            advancedSortCriteria[targetIndex] = temp;
+            renderAdvancedSortControls();
+            applyAdvancedSort();
+        }}
+
+        function removeAdvancedSortCriterion(index) {{
+            if (advancedSortCriteria.length <= 1) {{
+                advancedSortCriteria[0] = {{ column: '', direction: 'asc' }};
+            }} else {{
+                advancedSortCriteria.splice(index, 1);
+            }}
+            renderAdvancedSortControls();
+            applyAdvancedSort();
+        }}
+
+        function resetAdvancedSort() {{
+            advancedSortCriteria = [{{ column: '', direction: 'asc' }}];
+            renderAdvancedSortControls();
+            applyAdvancedSort();
+        }}
+
+        function applyAdvancedSort() {{
+            const activeCriteria = advancedSortCriteria
+                .filter(item => item.column && COLUMN_INDEX_BY_NAME.has(item.column))
+                .map(item => ({{
+                    column: item.column,
+                    colIdx: COLUMN_INDEX_BY_NAME.get(item.column),
+                    isNumeric: NUMERIC_COLUMNS.has(item.column),
+                    dirSign: item.direction === 'desc' ? -1 : 1,
+                    dirLabel: item.direction === 'desc' ? 'Desc' : 'Asc',
+                }}));
+
+            const sortedStations = STATION_DETAIL_DATA.stations.map((station, index) => ({{ station, index }}));
+            if (activeCriteria.length > 0) {{
+                sortedStations.sort((a, b) => {{
+                    for (const criterion of activeCriteria) {{
+                        const cmp = compareColumnValues(
+                            a.station.values[criterion.colIdx],
+                            b.station.values[criterion.colIdx],
+                            criterion.isNumeric,
+                            criterion.dirSign
+                        );
+                        if (cmp !== 0) return cmp;
+                    }}
+                    return a.index - b.index;
+                }});
+            }}
+
+            const idIdx = COLUMN_INDEX_BY_NAME.get('id');
+            const cnNameIdx = COLUMN_INDEX_BY_NAME.get('cn_name');
+            const level1Idx = COLUMN_INDEX_BY_NAME.get('level1');
+
+            const primaryCriterion = advancedSortCriteria[0];
+            const primaryColName = primaryCriterion && primaryCriterion.column && COLUMN_INDEX_BY_NAME.has(primaryCriterion.column)
+                ? primaryCriterion.column
+                : '';
+            const primaryColIdx = primaryColName ? COLUMN_INDEX_BY_NAME.get(primaryColName) : -1;
+
+            const tbody = document.getElementById('advancedSortBody');
+            const fragment = document.createDocumentFragment();
+            let missingPrimaryCount = 0;
+
+            sortedStations.forEach(({{ station }}) => {{
+                const tr = document.createElement('tr');
+                if (primaryColIdx >= 0) {{
+                    const primaryVal = station.values[primaryColIdx];
+                    if (primaryVal == null || String(primaryVal).trim() === '') {{
+                        tr.className = 'adv-missing-primary';
+                        missingPrimaryCount++;
+                    }}
+                }}
+
+                const tdId = document.createElement('td');
+                tdId.className = 'adv-col-id';
+                tdId.textContent = idIdx !== undefined ? station.values[idIdx] : station.id;
+
+                const tdName = document.createElement('td');
+                tdName.textContent = cnNameIdx !== undefined ? station.values[cnNameIdx] : '';
+
+                const tdLevel1 = document.createElement('td');
+                tdLevel1.textContent = level1Idx !== undefined ? station.values[level1Idx] : '';
+
+                tr.appendChild(tdId);
+                tr.appendChild(tdName);
+                tr.appendChild(tdLevel1);
+                fragment.appendChild(tr);
+            }});
+
+            tbody.innerHTML = '';
+            tbody.appendChild(fragment);
+
+            const topMeta = document.getElementById('advancedSortTopMeta');
+            const summary = document.getElementById('advSortSummary');
+            summary.textContent = '';
+            if (activeCriteria.length > 0) {{
+                const chain = activeCriteria.map(c => `${{c.column}} (${{c.dirLabel}})`).join(' → ');
+                topMeta.textContent = `${{sortedStations.length}} stations · ${{activeCriteria.length}} active sort rule${{activeCriteria.length > 1 ? 's' : ''}}`;
+                summary.appendChild(document.createTextNode(`Sorted by: ${{chain}}`));
+                if (primaryColName && missingPrimaryCount > 0) {{
+                    const missingSpan = document.createElement('span');
+                    missingSpan.className = 'adv-missing-note';
+                    missingSpan.textContent = ` · ${{missingPrimaryCount}} missing ${{primaryColName}}`;
+                    summary.appendChild(missingSpan);
+                }}
+            }} else {{
+                topMeta.textContent = `${{sortedStations.length}} stations · Default order`;
+                summary.textContent = 'Default Excel order (no sort criteria selected)';
+            }}
+        }}
+
+        function renderAdvancedSortPage() {{
+            if (!advancedSortInitialized) {{
+                advancedSortInitialized = true;
+                renderAdvancedSortControls();
+            }}
+            applyAdvancedSort();
+            document.title = 'Advanced Sort | 站点助手';
+        }}
+
         function renderRoute() {{
             const stationId = getActiveStationId();
             if (stationId !== null && stationId !== '') {{
+                document.documentElement.classList.remove('advanced-sort-mode');
                 document.documentElement.classList.add('detail-mode');
                 renderDetailPage(stationId);
                 window.scrollTo(0, 0);
+            }} else if (isAdvancedSortRoute()) {{
+                document.documentElement.classList.remove('detail-mode');
+                document.documentElement.classList.add('advanced-sort-mode');
+                renderAdvancedSortPage();
+                window.scrollTo(0, 0);
             }} else {{
                 enteredFromList = false;
-                document.documentElement.classList.remove('detail-mode');
+                document.documentElement.classList.remove('detail-mode', 'advanced-sort-mode');
                 document.title = '站点助手';
                 const targetScrollY = savedListScrollY;
                 window.scrollTo(0, targetScrollY);
@@ -969,21 +1437,22 @@ def generate_html(stations, output_file="站点大全.html"):
         }}
 
         function goBackToList() {{
-            if (enteredFromList && window.location.hash.startsWith('#station=')) {{
+            if (enteredFromList && (window.location.hash.startsWith('#station=') || window.location.hash === '#advanced-sort')) {{
                 enteredFromList = false;
                 window.history.back();
                 return;
             }}
-            if (new URLSearchParams(window.location.search).has('station')) {{
+            const params = new URLSearchParams(window.location.search);
+            if (params.has('station') || params.get('view') === 'advanced-sort') {{
                 window.location.href = window.location.pathname;
                 return;
             }}
             window.location.hash = '';
         }}
 
-        document.getElementById('stationGrid').addEventListener('click', function(e) {{
-            const detailsBtn = e.target.closest('.btn-details');
-            if (detailsBtn) {{
+        document.getElementById('listView').addEventListener('click', function(e) {{
+            const navBtn = e.target.closest('.btn-details, .btn-advanced-sort');
+            if (navBtn) {{
                 savedListScrollY = window.scrollY || window.pageYOffset || 0;
                 enteredFromList = true;
             }}
