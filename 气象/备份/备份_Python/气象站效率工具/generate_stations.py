@@ -5,6 +5,9 @@ sys.stdout.reconfigure(encoding='utf-8')
 import pandas as pd
 import os
 import inspect
+import html
+import json
+from urllib.parse import quote
 
 # ==========================================
 # 1. & 2. Define the Class for URL Generation
@@ -148,8 +151,8 @@ def load_and_process_data(file_path):
             row_dict['USAF'] = usaf_clean
             row_dict['rp5'] = rp5_clean
             row_dict['domes_id'] = domes_clean
-            row_dict['latitude'] = str(row.get('latitude', '')).strip()
-            row_dict['longitude'] = str(row.get('longitude', '')).strip()
+            row_dict['latitude'] = format_detail_value(row.get('latitude', ''))
+            row_dict['longitude'] = format_detail_value(row.get('longitude', ''))
 
             processed_rows.append(row_dict)
 
@@ -157,10 +160,67 @@ def load_and_process_data(file_path):
     print(f"Rows matching criteria: {len(processed_rows)}")
     return processed_rows
 
+def format_detail_value(val):
+    if val is None or val == "":
+        return ""
+    try:
+        if pd.isna(val):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    if isinstance(val, bool):
+        return str(val)
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, float):
+        if val.is_integer():
+            return str(int(val))
+        return str(val)
+    return str(val).replace("_x000D_\r\n", "\n").replace("_x000D_\n", "\n").replace("_x000D_", "\n").strip()
+
+def build_details_payload(stations):
+    columns = []
+    seen_columns = set()
+    for row in stations:
+        for col in row.keys():
+            if col not in seen_columns:
+                seen_columns.add(col)
+                columns.append(col)
+
+    records = []
+    for row in stations:
+        raw_id = row.get('id', '')
+        try:
+            id_val = str(int(float(raw_id)))
+        except (ValueError, TypeError):
+            id_val = format_detail_value(raw_id)
+
+        level1 = format_detail_value(row.get('level1', ''))
+        cn_name = format_detail_value(row.get('cn_name', ''))
+        display_name = f"{level1} {cn_name}".strip() or f"Station {id_val}"
+
+        records.append({
+            "id": id_val,
+            "title": display_name,
+            "values": [format_detail_value(row.get(col, '')) for col in columns],
+        })
+
+    return {
+        "columns": columns,
+        "stations": records,
+    }
+
 # ==========================================
 # 4. Build HTML Page
 # ==========================================
 def generate_html(stations, output_file="站点大全.html"):
+    details_payload = build_details_payload(stations)
+    details_json = (
+        json.dumps(details_payload, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
     
     html_content = """
 <!DOCTYPE html>
@@ -169,8 +229,15 @@ def generate_html(stations, output_file="站点大全.html"):
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>站点助手</title>
+    <script>
+        if (window.location.hash.startsWith('#station=') || new URLSearchParams(window.location.search).has('station')) {
+            document.documentElement.classList.add('detail-mode');
+        }
+    </script>
     <style>
-        body { font-family: 'Segoe UI', sans-serif; background-color: #f4f6f8; padding: 20px; }
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f4f6f8; padding: 20px; margin: 0; }
+        html.detail-mode #listView { display: none; }
+        html:not(.detail-mode) #detailView { display: none; }
         
         /* Control Panel */
         .controls { 
@@ -244,6 +311,7 @@ def generate_html(stations, output_file="站点大全.html"):
             pointer-events: none;
             transition: opacity 0.3s;
             white-space: nowrap;
+            z-index: 10;
         }
         .copyable.show-tooltip::after { opacity: 1; }
 
@@ -252,50 +320,216 @@ def generate_html(stations, output_file="站点大全.html"):
         .btn {
             text-decoration: none; color: white; background-color: #3498db;
             padding: 6px 10px; border-radius: 4px; font-size: 0.85em;
-            transition: background 0.2s; border: none;
+            transition: background 0.2s; border: none; cursor: pointer; display: inline-block;
         }
         .btn:hover { background-color: #2980b9; }
+        .btn-details { background-color: #2c3e50; font-weight: 600; }
+        .btn-details:hover { background-color: #1a252f; }
         .btn.disabled { 
             background-color: #e0e0e0; color: #a0a0a0; 
             pointer-events: none; cursor: not-allowed;
+        }
+
+        /* Detail Page Layout */
+        .detail-container {
+            max-width: 1040px;
+            margin: 0 auto;
+        }
+        .detail-topbar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .back-btn {
+            background-color: #2c3e50;
+            padding: 10px 16px;
+            font-size: 0.95em;
+            font-weight: 600;
+            border-radius: 6px;
+        }
+        .back-btn:hover { background-color: #1a252f; }
+        .detail-top-meta {
+            color: #666;
+            font-size: 0.9em;
+        }
+        .detail-hero, .detail-table-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+        .detail-hero h1 {
+            margin: 0 0 12px 0;
+            color: #2c3e50;
+            font-size: 1.6em;
+        }
+        .detail-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .detail-badge {
+            background: #eef2f7;
+            color: #34495e;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 0.85em;
+            font-weight: 600;
+        }
+        .detail-links-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            margin: 16px 0 10px 0;
+            padding-top: 14px;
+            border-top: 1px solid #edf0f3;
+        }
+        .detail-links-title {
+            font-weight: 700;
+            color: #2c3e50;
+            font-size: 0.95em;
+        }
+        .detail-time-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            font-size: 0.85em;
+            color: #666;
+        }
+        .detail-force12-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            color: #333;
+        }
+        .detail-table-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .detail-table-header h2 {
+            margin: 0;
+            color: #2c3e50;
+            font-size: 1.2em;
+        }
+        .detail-table-tools {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+        }
+        .detail-field-filter {
+            padding: 7px 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 0.9em;
+            width: 210px;
+        }
+        .detail-hide-empty-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.9em;
+            color: #444;
+            cursor: pointer;
+            user-select: none;
+        }
+        .detail-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .detail-table th, .detail-table td {
+            border-bottom: 1px solid #edf0f3;
+            padding: 10px 12px;
+            text-align: left;
+            vertical-align: top;
+        }
+        .detail-table th {
+            background: #f8fafc;
+            color: #555;
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+        .detail-table tr:hover td {
+            background-color: #fafcff;
+        }
+        .detail-col-index {
+            width: 44px;
+            color: #999;
+            font-size: 0.85em;
+        }
+        .detail-field-name {
+            width: 220px;
+            font-family: Consolas, 'Courier New', monospace;
+            font-weight: 600;
+            color: #2c3e50;
+            word-break: break-word;
+        }
+        .detail-field-value {
+            color: #222;
+            white-space: pre-wrap;
+            word-break: break-word;
+            line-height: 1.5;
+        }
+        .detail-empty-val {
+            color: #b0b8c1;
+        }
+        @media (max-width: 640px) {
+            .search-input { width: 100%; box-sizing: border-box; }
+            .detail-field-name { width: 130px; }
         }
     </style>
 </head>
 <body>
 
-    <div class="controls">
-        <label class="checkbox-wrapper">
-            <input type="checkbox" id="force12Btn" onchange="updateAllLinks()">
-            Force Hour to 12:00 UTC
-        </label>
-        
-        <input type="text" class="search-input" id="searchInput" onkeyup="filterStations()" 
-               placeholder="Search by Name, USAF, RP5, ID, or Domes ID...">
-        <div class="search-sort-row">
-            <label for="sortField">Sort by:</label>
-            <select class="sort-select" id="sortField" onchange="sortStations()">
-                <option value="">Default order</option>
-                <option value="elevation">Elevation</option>
-                <option value="latitude">Latitude</option>
-                <option value="longitude">Longitude</option>
-            </select>
-            <select class="sort-select" id="sortDirection" aria-label="Sort direction" onchange="sortStations()">
-                <option value="asc">Ascending</option>
-                <option value="desc">Descending</option>
-            </select>
+    <div id="listView">
+        <div class="controls">
+            <label class="checkbox-wrapper">
+                <input type="checkbox" id="force12Btn" onchange="syncForce12(this.checked)">
+                Force Hour to 12:00 UTC
+            </label>
+            
+            <input type="text" class="search-input" id="searchInput" onkeyup="filterStations()" 
+                   placeholder="Search by Name, USAF, RP5, ID, or Domes ID...">
+            <div class="search-sort-row">
+                <label for="sortField">Sort by:</label>
+                <select class="sort-select" id="sortField" onchange="sortStations()">
+                    <option value="">Default order</option>
+                    <option value="elevation">Elevation</option>
+                    <option value="latitude">Latitude</option>
+                    <option value="longitude">Longitude</option>
+                </select>
+                <select class="sort-select" id="sortDirection" aria-label="Sort direction" onchange="sortStations()">
+                    <option value="asc">Ascending</option>
+                    <option value="desc">Descending</option>
+                </select>
+            </div>
+                   
+            <div id="timeDisplay" style="color: #666; font-size: 0.9em;"></div>
         </div>
-               
-        <div id="timeDisplay" style="color: #666; font-size: 0.9em;"></div>
-    </div>
 
-    <div class="grid" id="stationGrid">
+        <div class="grid" id="stationGrid">
     """
 
     for station_order, data in enumerate(stations):
         gen_instance = StationUrlGenerators(data)
         
         # Prepare Data
-        id_val = str(int(data.get('id', '')))
+        id_val = format_detail_value(data.get('id', ''))
         domes_id = str(data.get('domes_id', '')).strip()
         cn_name = str(data.get('cn_name', ''))
         level1 = str(data.get('level1', ''))
@@ -303,7 +537,7 @@ def generate_html(stations, output_file="站点大全.html"):
         rp5 = str(data.get('rp5', ''))
         lat = str(data.get('latitude', ''))
         lon = str(data.get('longitude', ''))
-        elev = str(data.get('elev', ''))
+        elev = format_detail_value(data.get('elev', ''))
 
         display_name = f"{level1} {cn_name}".strip()
         
@@ -317,30 +551,34 @@ def generate_html(stations, output_file="站点大全.html"):
         else:
             coord_val = ""
 
+        escaped_id = html.escape(id_val, quote=True)
+        station_href = f"#station={html.escape(quote(id_val, safe=''), quote=True)}"
+
         html_content += f"""
-        <div class="card" data-search="{search_terms}" data-elevation="{elev}" data-latitude="{lat}" data-longitude="{lon}" data-order="{station_order}">
-            <h3>{display_name}</h3>
+        <div class="card" data-station-id="{escaped_id}" data-search="{html.escape(search_terms, quote=True)}" data-elevation="{html.escape(elev, quote=True)}" data-latitude="{html.escape(lat, quote=True)}" data-longitude="{html.escape(lon, quote=True)}" data-order="{station_order}">
+            <h3>{html.escape(display_name)}</h3>
             <div class="meta">
-                <span class="meta-label">ID:</span> {id_val} 
+                <span class="meta-label">ID:</span> {html.escape(id_val)} 
                 | <span class="meta-label">Domes ID:</span> 
-                <span class="copyable" onclick="copyText(this)" data-value="{domes_id}">{domes_id if domes_id else '-'}</span> 
+                <span class="copyable" onclick="copyText(this)" data-value="{html.escape(domes_id, quote=True)}">{html.escape(domes_id) if domes_id else '-'}</span> 
                 <br>
                 
                 <span class="meta-label">USAF:</span> 
-                <span class="copyable" onclick="copyText(this)" data-value="{usaf}">{usaf if usaf else '-'}</span> 
+                <span class="copyable" onclick="copyText(this)" data-value="{html.escape(usaf, quote=True)}">{html.escape(usaf) if usaf else '-'}</span> 
                 
                 | <span class="meta-label">RP5:</span> 
-                <span class="copyable" onclick="copyText(this)" data-value="{rp5}">{rp5 if rp5 else '-'}</span> 
+                <span class="copyable" onclick="copyText(this)" data-value="{html.escape(rp5, quote=True)}">{html.escape(rp5) if rp5 else '-'}</span> 
                 
                 <br>
                 <span class="meta-label">Coords:</span> 
-                <span class="copyable" onclick="copyText(this)" data-value="{coord_val}" 
-                      style="white-space: pre;">{coord_val if coord_val else '-'}</span>
+                <span class="copyable" onclick="copyText(this)" data-value="{html.escape(coord_val, quote=True)}" 
+                      style="white-space: pre;">{html.escape(coord_val) if coord_val else '-'}</span>
                 <br>
                 <span class="meta-label">Elev:</span> 
-                <span class="copyable" onclick="copyText(this)" data-value="{elev}">{elev if elev else '-'}</span>
+                <span class="copyable" onclick="copyText(this)" data-value="{html.escape(elev, quote=True)}">{html.escape(elev) if elev else '-'}</span>
             </div>
             <div class="btn-container">
+                <a href="{station_href}" class="btn btn-details">Details</a>
         """
 
         # Generate Buttons
@@ -364,80 +602,112 @@ def generate_html(stations, output_file="站点大全.html"):
         </div>
         """
 
-    html_content += """
+    html_content += f"""
+        </div>
+    </div>
+
+    <div id="detailView" class="detail-container">
+        <div class="detail-topbar">
+            <button type="button" class="btn back-btn" onclick="goBackToList()">&larr; Back to Station List</button>
+            <span id="detailTopMeta" class="detail-top-meta"></span>
+        </div>
+        <div id="detailContent"></div>
     </div>
 
     <script>
+        const STATION_DETAIL_DATA = {details_json};
+        const STATION_BY_ID = new Map(
+            STATION_DETAIL_DATA.stations.map((station, index) => [station.id, {{ station, index }}])
+        );
+
+        let savedListScrollY = 0;
+        let enteredFromList = false;
+
         // --- 1. Copy Functionality ---
-        function copyText(element) {
+        function copyText(element) {{
             const textToCopy = element.getAttribute('data-value');
             if (!textToCopy || textToCopy === "-") return;
 
-            navigator.clipboard.writeText(textToCopy).then(() => {
+            navigator.clipboard.writeText(textToCopy).then(() => {{
                 element.classList.add('show-tooltip');
-                setTimeout(() => {
+                setTimeout(() => {{
                     element.classList.remove('show-tooltip');
-                }, 1000);
-            }).catch(err => {
+                }}, 1000);
+            }}).catch(err => {{
                 console.error('Failed to copy: ', err);
-            });
-        }
+            }});
+        }}
 
         // --- 2. Time & URL Logic ---
-        function getUtcTimeComponents() {
+        function getUtcTimeComponents() {{
             const now = new Date();
             const y = now.getUTCFullYear();
             const m = String(now.getUTCMonth() + 1).padStart(2, '0');
             const d = String(now.getUTCDate()).padStart(2, '0');
             const temp_h = String(now.getUTCHours()).padStart(2, '0');
-            return { y, m, d, temp_h };
-        }
+            return {{ y, m, d, temp_h }};
+        }}
 
-        function updateAllLinks() {
+        function syncForce12(checked) {{
+            const listCheckbox = document.getElementById('force12Btn');
+            const detailCheckbox = document.getElementById('detailForce12Btn');
+            if (listCheckbox) listCheckbox.checked = checked;
+            if (detailCheckbox) detailCheckbox.checked = checked;
+            updateAllLinks();
+        }}
+
+        function updateAllLinks() {{
             const timeObj = getUtcTimeComponents();
             const checkbox = document.getElementById('force12Btn');
-            let h = checkbox.checked ? "12" : timeObj.temp_h;
+            let h = checkbox && checkbox.checked ? "12" : timeObj.temp_h;
+            const timeText = `Base Time (UTC): ${{timeObj.y}}-${{timeObj.m}}-${{timeObj.d}} ${{h}}:00`;
 
-            document.getElementById('timeDisplay').innerText = 
-                `Base Time (UTC): ${timeObj.y}-${timeObj.m}-${timeObj.d} ${h}:00`;
+            const listTimeDisplay = document.getElementById('timeDisplay');
+            if (listTimeDisplay) {{
+                listTimeDisplay.innerText = timeText;
+            }}
+            const detailTimeDisplay = document.getElementById('detailTimeDisplay');
+            if (detailTimeDisplay) {{
+                detailTimeDisplay.innerText = timeText;
+            }}
 
             const links = document.querySelectorAll('.dynamic-link');
 
-            links.forEach(link => {
+            links.forEach(link => {{
                 let template = link.getAttribute('data-template');
-                if (template && template !== "#") {
+                if (template && template !== "#") {{
                     let finalUrl = template
-                        .replace(/{y}/g, timeObj.y)
-                        .replace(/{m}/g, timeObj.m)
-                        .replace(/{d}/g, timeObj.d)
-                        .replace(/{h}/g, h);
+                        .replace(/{{y}}/g, timeObj.y)
+                        .replace(/{{m}}/g, timeObj.m)
+                        .replace(/{{d}}/g, timeObj.d)
+                        .replace(/{{h}}/g, h);
                     link.href = finalUrl;
-                }
-            });
-        }
+                }}
+            }});
+        }}
 
-        // --- 3. Filter Logic ---
-        function filterStations() {
+        // --- 3. Filter & Sort Logic ---
+        function filterStations() {{
             const input = document.getElementById('searchInput').value.toUpperCase();
             const cards = document.getElementsByClassName('card');
-            for (let i = 0; i < cards.length; i++) {
+            for (let i = 0; i < cards.length; i++) {{
                 // This data-search attribute includes ID, Domes ID, Name, USAF, and RP5
                 const searchData = cards[i].getAttribute('data-search');
-                if (searchData.toUpperCase().indexOf(input) > -1) {
+                if (searchData.toUpperCase().indexOf(input) > -1) {{
                     cards[i].style.display = "";
-                } else {
+                }} else {{
                     cards[i].style.display = "none";
-                }
-            }
-        }
+                }}
+            }}
+        }}
 
-        function sortStations() {
+        function sortStations() {{
             const grid = document.getElementById('stationGrid');
             const field = document.getElementById('sortField').value;
             const direction = document.getElementById('sortDirection').value === 'desc' ? -1 : 1;
             const cards = Array.from(grid.getElementsByClassName('card'));
 
-            cards.sort((a, b) => {
+            cards.sort((a, b) => {{
                 if (!field) return Number(a.dataset.order) - Number(b.dataset.order);
 
                 const aValue = Number.parseFloat(a.dataset[field]);
@@ -447,14 +717,284 @@ def generate_html(stations, output_file="站点大全.html"):
                 if (aMissing !== bMissing) return aMissing ? 1 : -1;
                 if (aMissing) return Number(a.dataset.order) - Number(b.dataset.order);
                 return (aValue - bValue) * direction;
-            });
+            }});
 
             cards.forEach(card => grid.appendChild(card));
-        }
+        }}
 
-        window.onload = function() {
+        // --- 4. Detail Page Routing & Rendering ---
+        function getActiveStationId() {{
+            if (window.location.hash.startsWith('#station=')) {{
+                return decodeURIComponent(window.location.hash.slice('#station='.length));
+            }}
+            const params = new URLSearchParams(window.location.search);
+            return params.get('station');
+        }}
+
+        function getFieldMap(station) {{
+            const map = {{}};
+            STATION_DETAIL_DATA.columns.forEach((col, idx) => {{
+                map[col] = station.values[idx] || '';
+            }});
+            return map;
+        }}
+
+        function filterDetailRows() {{
+            const filterInput = document.getElementById('detailFieldFilter');
+            const hideEmptyCheckbox = document.getElementById('detailHideEmpty');
+            const query = filterInput ? filterInput.value.trim().toLowerCase() : '';
+            const hideEmpty = hideEmptyCheckbox ? hideEmptyCheckbox.checked : false;
+            const rows = document.querySelectorAll('#detailFieldsBody tr');
+
+            rows.forEach(row => {{
+                const colName = row.getAttribute('data-col-lower') || '';
+                const valText = row.getAttribute('data-val-lower') || '';
+                const isEmpty = row.getAttribute('data-empty') === '1';
+                const matchesQuery = !query || colName.includes(query) || valText.includes(query);
+                const matchesEmpty = !hideEmpty || !isEmpty;
+                row.style.display = (matchesQuery && matchesEmpty) ? '' : 'none';
+            }});
+        }}
+
+        function renderDetailPage(stationId) {{
+            const content = document.getElementById('detailContent');
+            const topMeta = document.getElementById('detailTopMeta');
+            content.innerHTML = '';
+
+            const entry = STATION_BY_ID.get(stationId);
+            if (!entry) {{
+                document.title = 'Station Not Found - 站点助手';
+                topMeta.textContent = '';
+
+                const notFoundCard = document.createElement('div');
+                notFoundCard.className = 'detail-hero';
+                const heading = document.createElement('h1');
+                heading.textContent = `Station not found (ID: ${{stationId}})`;
+                const msg = document.createElement('p');
+                msg.textContent = 'The requested station could not be found in the generated dataset.';
+                notFoundCard.appendChild(heading);
+                notFoundCard.appendChild(msg);
+                content.appendChild(notFoundCard);
+                return;
+            }}
+
+            const {{ station, index }} = entry;
+            const fields = getFieldMap(station);
+            const columns = STATION_DETAIL_DATA.columns;
+
+            document.title = `${{station.title}} - Station Details | 站点助手`;
+            topMeta.textContent = `ID: ${{station.id}} · Station ${{index + 1}} of ${{STATION_DETAIL_DATA.stations.length}}`;
+
+            // Hero Card
+            const hero = document.createElement('div');
+            hero.className = 'detail-hero';
+
+            const titleParts = [fields.icon1, station.title, fields.icon2].filter(Boolean);
+            const h1 = document.createElement('h1');
+            h1.textContent = titleParts.join(' ');
+            hero.appendChild(h1);
+
+            const badges = document.createElement('div');
+            badges.className = 'detail-badges';
+            const badgeDefs = [
+                ['ID', fields.id],
+                ['Country', fields.country],
+                ['Region', fields.region_id],
+                ['Source', fields.source],
+                ['USAF', fields.USAF],
+                ['RP5', fields.rp5],
+                ['Timezone', fields.timezone],
+            ];
+            badgeDefs.forEach(([label, val]) => {{
+                if (!val) return;
+                const badge = document.createElement('span');
+                badge.className = 'detail-badge';
+                badge.textContent = `${{label}}: ${{val}}`;
+                badges.appendChild(badge);
+            }});
+            hero.appendChild(badges);
+
+            // Quick Links from matching card
+            const linksHeader = document.createElement('div');
+            linksHeader.className = 'detail-links-header';
+            const linksTitle = document.createElement('span');
+            linksTitle.className = 'detail-links-title';
+            linksTitle.textContent = 'Quick Links';
+
+            const timeControls = document.createElement('div');
+            timeControls.className = 'detail-time-controls';
+
+            const force12Label = document.createElement('label');
+            force12Label.className = 'detail-force12-label';
+            const force12Cb = document.createElement('input');
+            force12Cb.type = 'checkbox';
+            force12Cb.id = 'detailForce12Btn';
+            const mainForce12 = document.getElementById('force12Btn');
+            force12Cb.checked = Boolean(mainForce12 && mainForce12.checked);
+            force12Cb.addEventListener('change', () => syncForce12(force12Cb.checked));
+            force12Label.appendChild(force12Cb);
+            force12Label.appendChild(document.createTextNode('Force Hour to 12:00 UTC'));
+
+            const detailTimeSpan = document.createElement('span');
+            detailTimeSpan.id = 'detailTimeDisplay';
+
+            timeControls.appendChild(force12Label);
+            timeControls.appendChild(detailTimeSpan);
+            linksHeader.appendChild(linksTitle);
+            linksHeader.appendChild(timeControls);
+            hero.appendChild(linksHeader);
+
+            const linksContainer = document.createElement('div');
+            linksContainer.className = 'btn-container';
+            const matchingCard = Array.from(document.querySelectorAll('.card')).find(
+                card => card.getAttribute('data-station-id') === station.id
+            );
+            if (matchingCard) {{
+                matchingCard.querySelectorAll('.btn.dynamic-link').forEach(btn => {{
+                    linksContainer.appendChild(btn.cloneNode(true));
+                }});
+            }}
+            hero.appendChild(linksContainer);
+            content.appendChild(hero);
+
+            // Complete Excel Fields Table Card
+            const tableCard = document.createElement('div');
+            tableCard.className = 'detail-table-card';
+
+            const tableHeader = document.createElement('div');
+            tableHeader.className = 'detail-table-header';
+            const tableTitle = document.createElement('h2');
+            tableTitle.textContent = `All Station Fields (${{columns.length}} columns)`;
+
+            const tableTools = document.createElement('div');
+            tableTools.className = 'detail-table-tools';
+
+            const filterInput = document.createElement('input');
+            filterInput.type = 'text';
+            filterInput.id = 'detailFieldFilter';
+            filterInput.className = 'detail-field-filter';
+            filterInput.placeholder = 'Filter columns or values...';
+            filterInput.addEventListener('input', filterDetailRows);
+
+            const hideEmptyLabel = document.createElement('label');
+            hideEmptyLabel.className = 'detail-hide-empty-label';
+            const hideEmptyCb = document.createElement('input');
+            hideEmptyCb.type = 'checkbox';
+            hideEmptyCb.id = 'detailHideEmpty';
+            hideEmptyCb.addEventListener('change', filterDetailRows);
+            hideEmptyLabel.appendChild(hideEmptyCb);
+            hideEmptyLabel.appendChild(document.createTextNode('Hide empty fields'));
+
+            tableTools.appendChild(filterInput);
+            tableTools.appendChild(hideEmptyLabel);
+            tableHeader.appendChild(tableTitle);
+            tableHeader.appendChild(tableTools);
+            tableCard.appendChild(tableHeader);
+
+            const table = document.createElement('table');
+            table.className = 'detail-table';
+
+            const thead = document.createElement('thead');
+            const headRow = document.createElement('tr');
+            ['#', 'Column', 'Value'].forEach(colText => {{
+                const th = document.createElement('th');
+                th.textContent = colText;
+                headRow.appendChild(th);
+            }});
+            thead.appendChild(headRow);
+            table.appendChild(thead);
+
+            const tbody = document.createElement('tbody');
+            tbody.id = 'detailFieldsBody';
+
+            columns.forEach((colName, idx) => {{
+                const val = station.values[idx] || '';
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-col-lower', colName.toLowerCase());
+                tr.setAttribute('data-val-lower', val.toLowerCase());
+                tr.setAttribute('data-empty', val === '' ? '1' : '0');
+
+                const tdIdx = document.createElement('td');
+                tdIdx.className = 'detail-col-index';
+                tdIdx.textContent = String(idx + 1);
+
+                const tdName = document.createElement('td');
+                tdName.className = 'detail-field-name';
+                tdName.textContent = colName;
+
+                const tdVal = document.createElement('td');
+                tdVal.className = 'detail-field-value';
+
+                if (val !== '') {{
+                    const copySpan = document.createElement('span');
+                    copySpan.className = 'copyable';
+                    copySpan.setAttribute('data-value', val);
+                    copySpan.textContent = val;
+                    copySpan.addEventListener('click', () => copyText(copySpan));
+                    tdVal.appendChild(copySpan);
+                }} else {{
+                    const emptySpan = document.createElement('span');
+                    emptySpan.className = 'detail-empty-val';
+                    emptySpan.textContent = '-';
+                    tdVal.appendChild(emptySpan);
+                }}
+
+                tr.appendChild(tdIdx);
+                tr.appendChild(tdName);
+                tr.appendChild(tdVal);
+                tbody.appendChild(tr);
+            }});
+
+            table.appendChild(tbody);
+            tableCard.appendChild(table);
+            content.appendChild(tableCard);
+
             updateAllLinks();
-        };
+        }}
+
+        function renderRoute() {{
+            const stationId = getActiveStationId();
+            if (stationId !== null && stationId !== '') {{
+                document.documentElement.classList.add('detail-mode');
+                renderDetailPage(stationId);
+                window.scrollTo(0, 0);
+            }} else {{
+                enteredFromList = false;
+                document.documentElement.classList.remove('detail-mode');
+                document.title = '站点助手';
+                const targetScrollY = savedListScrollY;
+                window.scrollTo(0, targetScrollY);
+                requestAnimationFrame(() => window.scrollTo(0, targetScrollY));
+            }}
+        }}
+
+        function goBackToList() {{
+            if (enteredFromList && window.location.hash.startsWith('#station=')) {{
+                enteredFromList = false;
+                window.history.back();
+                return;
+            }}
+            if (new URLSearchParams(window.location.search).has('station')) {{
+                window.location.href = window.location.pathname;
+                return;
+            }}
+            window.location.hash = '';
+        }}
+
+        document.getElementById('stationGrid').addEventListener('click', function(e) {{
+            const detailsBtn = e.target.closest('.btn-details');
+            if (detailsBtn) {{
+                savedListScrollY = window.scrollY || window.pageYOffset || 0;
+                enteredFromList = true;
+            }}
+        }});
+
+        window.addEventListener('hashchange', renderRoute);
+
+        window.onload = function() {{
+            updateAllLinks();
+            renderRoute();
+        }};
     </script>
 </body>
 </html>
