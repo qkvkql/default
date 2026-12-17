@@ -208,6 +208,129 @@
       </div>
     </section>
 
+    <section class="card unify-card" aria-labelledby="unify-heading">
+      <div class="card-heading">
+        <div>
+          <p class="eyebrow">NAME CONSISTENCY</p>
+          <h2 id="unify-heading">Unify Name for each ID</h2>
+        </div>
+        <span class="edit-label">ONE CN_NAME PER ID</span>
+      </div>
+      <p class="help">Check the Google Sheet for station IDs that have two or more different <code>cn_name</code> values across date records, choose the unified <code>cn_name</code> for each ID, and apply the update to Google Sheets.</p>
+
+      <form id="unify-form" class="unify-form">
+        <div class="unify-scan-row">
+          <button type="button" id="unify-scan" class="button secondary">Check Name Conflicts</button>
+          <span id="unify-scan-hint" class="micro">Scans <code>id</code>, <code>cn_name</code>, and <code>date</code> in the Google Sheet.</span>
+        </div>
+
+        <div class="unify-controls">
+          <label class="unify-field" for="unify-id-select">
+            <span>Station ID with conflicting names</span>
+            <select id="unify-id-select" disabled>
+              <option value="">Run "Check Name Conflicts" first</option>
+            </select>
+          </label>
+
+          <label class="unify-field" for="unify-name-select">
+            <span>Unified cn_name for selected ID</span>
+            <select id="unify-name-select" disabled>
+              <option value="">Select a station ID first</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="unify-error" class="notice error unify-error" hidden></div>
+        <div id="unify-notice" class="notice unify-notice" hidden></div>
+
+        <div id="unify-plan" class="unify-plan" hidden>
+          <div class="unify-meta">
+            <strong id="unify-selected-count">0</strong>
+            <span>of <span id="unify-total-count">0</span> conflicting stations selected · <strong id="unify-rows-count">0</strong> rows will be updated</span>
+          </div>
+          <div class="table-wrap">
+            <table id="unify-table">
+              <thead>
+                <tr>
+                  <th class="unify-check-col"><input type="checkbox" id="unify-select-all" aria-label="Select all stations with conflicting names" checked></th>
+                  <th>id</th>
+                  <th>Existing cn_name variants</th>
+                  <th>Unified cn_name</th>
+                  <th>Rows to update</th>
+                </tr>
+              </thead>
+              <tbody id="unify-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" id="unify-submit" class="button primary" disabled>Unify Names in Google Sheet</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card tsv-card" aria-labelledby="tsv-heading">
+      <div class="card-heading">
+        <div>
+          <p class="eyebrow">MULTI-DATE TSV IMPORT</p>
+          <h2 id="tsv-heading">Add Records Freely</h2>
+        </div>
+        <span class="edit-label">7 COLUMNS · NO HEADER</span>
+      </div>
+      <p class="help">Paste tab-separated rows directly (without a header row) in column order: <code>id, cn_name, date, min, max, avg, data_note</code>. Records may span multiple dates; existing <code>(id, date)</code> rows are updated, new ones are appended, and the sheet is then re-sorted by <code>date</code> (earliest first) then <code>id</code> (smallest first).</p>
+
+      <form id="tsv-form" class="tsv-form">
+        <label class="tsv-field" for="tsv-input">
+          <span>TSV data rows</span>
+          <textarea
+            id="tsv-input"
+            class="tsv-textarea"
+            rows="10"
+            spellcheck="false"
+            placeholder="1&#9;特斯&#9;2024-11-14&#9;-12.7&#9;-1.3&#9;&#9;&#10;2&#9;东戈壁&#9;2024-11-15&#9;-12.5&#9;1.3&#9;-5.6&#9;note"
+          ></textarea>
+        </label>
+
+        <div class="actions">
+          <button type="button" id="tsv-check" class="button secondary">Check Columns &amp; Preview</button>
+          <button type="submit" id="tsv-submit" class="button primary" disabled>Add Records to Google Sheet</button>
+          <button type="button" id="tsv-clear" class="button secondary">Clear</button>
+        </div>
+      </form>
+
+      <div id="tsv-error" class="notice error tsv-error" hidden></div>
+      <div id="tsv-notice" class="notice tsv-notice" hidden></div>
+
+      <div id="tsv-check-view" class="tsv-check-view" hidden>
+        <div class="preview-summary tsv-summary">
+          <div><strong id="tsv-valid-count">0</strong><span>valid rows ready</span></div>
+          <div id="tsv-error-card"><strong id="tsv-error-count">0</strong><span>rows with issues</span></div>
+          <div><strong id="tsv-date-summary">—</strong><span>dates spanned</span></div>
+        </div>
+        <div class="table-wrap">
+          <table id="tsv-check-table">
+            <thead>
+              <tr>
+                <th>Line</th>
+                <th>Cols</th>
+                <th>Check</th>
+                <th>id</th>
+                <th>cn_name</th>
+                <th>date</th>
+                <th>min</th>
+                <th>max</th>
+                <th>avg</th>
+                <th>data_note</th>
+              </tr>
+            </thead>
+            <tbody id="tsv-check-tbody"></tbody>
+          </table>
+        </div>
+        <p id="tsv-table-note" class="micro" hidden></p>
+      </div>
+    </section>
+
     <footer>Runs locally at <code>127.0.0.1</code> · Excel rows are previewed before any Google Sheets write</footer>
   </main>
   <script>
@@ -588,6 +711,659 @@
         } finally {
           submitBtn.disabled = false;
           submitBtn.textContent = 'Filter records';
+        }
+      });
+    })();
+
+    (() => {
+      const form = document.getElementById('unify-form');
+      if (!form) return;
+
+      const scanBtn = document.getElementById('unify-scan');
+      const idSelect = document.getElementById('unify-id-select');
+      const nameSelect = document.getElementById('unify-name-select');
+      const errorBox = document.getElementById('unify-error');
+      const noticeBox = document.getElementById('unify-notice');
+      const planBox = document.getElementById('unify-plan');
+      const selectedCountEl = document.getElementById('unify-selected-count');
+      const totalCountEl = document.getElementById('unify-total-count');
+      const rowsCountEl = document.getElementById('unify-rows-count');
+      const selectAllCheckbox = document.getElementById('unify-select-all');
+      const tbody = document.getElementById('unify-tbody');
+      const submitBtn = document.getElementById('unify-submit');
+
+      let conflicts = [];
+      let selectedNames = Object.create(null);
+      let includedIds = new Set();
+      let activeId = '';
+      let isScanning = false;
+      let isSubmitting = false;
+      let emptyIdMessage = 'Run "Check Name Conflicts" first';
+      let emptyNameMessage = 'Select a station ID first';
+
+      const setSelectPlaceholder = (selectEl, text) => {
+        selectEl.textContent = '';
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = text;
+        selectEl.appendChild(opt);
+      };
+
+      const formatDateSpan = (minDate, maxDate) => {
+        if (minDate && maxDate) {
+          return minDate === maxDate ? maxDate : `${minDate} to ${maxDate}`;
+        }
+        return minDate || maxDate || 'no date';
+      };
+
+      const formatVariantOptionLabel = (variant) => {
+        const rowWord = variant.count === 1 ? 'row' : 'rows';
+        return `${variant.cn_name} (${variant.count} ${rowWord} · ${formatDateSpan(variant.minDate, variant.maxDate)})`;
+      };
+
+      const getConflictById = (stationId) => conflicts.find((item) => item.id === stationId) || null;
+
+      const getRowsToUpdateForStation = (conflict) => {
+        const chosen = selectedNames[conflict.id];
+        const chosenVariant = conflict.variants.find((v) => v.cn_name === chosen);
+        return Math.max(0, conflict.totalRows - (chosenVariant ? chosenVariant.count : 0));
+      };
+
+      const renderNameDropdown = () => {
+        const current = getConflictById(activeId);
+        if (!current) {
+          setSelectPlaceholder(nameSelect, emptyNameMessage);
+          nameSelect.disabled = true;
+          return;
+        }
+
+        nameSelect.textContent = '';
+        current.variants.forEach((variant) => {
+          const opt = document.createElement('option');
+          opt.value = variant.cn_name;
+          opt.textContent = formatVariantOptionLabel(variant);
+          nameSelect.appendChild(opt);
+        });
+
+        const chosen = selectedNames[current.id];
+        const validChoice = current.variants.some((v) => v.cn_name === chosen)
+          ? chosen
+          : current.variants[0].cn_name;
+        selectedNames[current.id] = validChoice;
+        nameSelect.value = validChoice;
+        nameSelect.disabled = isScanning || isSubmitting;
+      };
+
+      const renderPlanTable = () => {
+        if (conflicts.length === 0) {
+          tbody.textContent = '';
+          planBox.hidden = true;
+          return;
+        }
+
+        const isBusy = isScanning || isSubmitting;
+        let selectedStations = 0;
+        let totalRowsToUpdate = 0;
+
+        tbody.textContent = '';
+        conflicts.forEach((conflict) => {
+          const isIncluded = includedIds.has(conflict.id);
+          const targetName = selectedNames[conflict.id] || conflict.variants[0].cn_name;
+          const rowsToUpdate = getRowsToUpdateForStation(conflict);
+          if (isIncluded) {
+            selectedStations += 1;
+            totalRowsToUpdate += rowsToUpdate;
+          }
+
+          const tr = document.createElement('tr');
+          tr.className = 'unify-row' + (conflict.id === activeId ? ' is-active' : '');
+          tr.dataset.stationId = conflict.id;
+
+          const checkTd = document.createElement('td');
+          checkTd.className = 'unify-check-col';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.className = 'unify-row-check';
+          checkbox.checked = isIncluded;
+          checkbox.disabled = isBusy;
+          checkbox.setAttribute('aria-label', `Include station ${conflict.id}`);
+          checkbox.addEventListener('change', () => {
+            if (checkbox.checked) {
+              includedIds.add(conflict.id);
+            } else {
+              includedIds.delete(conflict.id);
+            }
+            renderState();
+          });
+          checkTd.appendChild(checkbox);
+          tr.appendChild(checkTd);
+
+          const idTd = document.createElement('td');
+          idTd.className = 'mono-cell';
+          idTd.textContent = conflict.id;
+          tr.appendChild(idTd);
+
+          const variantsTd = document.createElement('td');
+          const chipsWrap = document.createElement('div');
+          chipsWrap.className = 'variant-chips';
+          conflict.variants.forEach((variant) => {
+            const chip = document.createElement('span');
+            chip.className = 'variant-chip' + (variant.cn_name === targetName ? ' is-chosen' : '');
+            chip.textContent = `${variant.cn_name} (${variant.count} · ${formatDateSpan(variant.minDate, variant.maxDate)})`;
+            chipsWrap.appendChild(chip);
+          });
+          variantsTd.appendChild(chipsWrap);
+          tr.appendChild(variantsTd);
+
+          const targetTd = document.createElement('td');
+          targetTd.className = 'unify-target';
+          targetTd.textContent = targetName;
+          tr.appendChild(targetTd);
+
+          const rowsTd = document.createElement('td');
+          rowsTd.className = 'mono-cell';
+          rowsTd.textContent = String(rowsToUpdate);
+          tr.appendChild(rowsTd);
+
+          tr.addEventListener('click', (event) => {
+            if (event.target === checkbox || isBusy) return;
+            activeId = conflict.id;
+            renderState();
+          });
+
+          tbody.appendChild(tr);
+        });
+
+        selectedCountEl.textContent = String(selectedStations);
+        totalCountEl.textContent = String(conflicts.length);
+        rowsCountEl.textContent = String(totalRowsToUpdate);
+        selectAllCheckbox.disabled = isBusy;
+        selectAllCheckbox.checked = selectedStations === conflicts.length;
+        selectAllCheckbox.indeterminate = selectedStations > 0 && selectedStations < conflicts.length;
+        planBox.hidden = false;
+      };
+
+      const renderState = () => {
+        const isBusy = isScanning || isSubmitting;
+        scanBtn.disabled = isBusy;
+        scanBtn.textContent = isScanning ? 'Checking...' : 'Check Name Conflicts';
+        submitBtn.textContent = isSubmitting ? 'Updating...' : 'Unify Names in Google Sheet';
+
+        if (conflicts.length === 0) {
+          setSelectPlaceholder(idSelect, emptyIdMessage);
+          idSelect.disabled = true;
+          setSelectPlaceholder(nameSelect, emptyNameMessage);
+          nameSelect.disabled = true;
+          planBox.hidden = true;
+          submitBtn.disabled = true;
+          return;
+        }
+
+        if (!getConflictById(activeId)) {
+          activeId = conflicts[0].id;
+        }
+
+        idSelect.textContent = '';
+        conflicts.forEach((conflict) => {
+          const opt = document.createElement('option');
+          opt.value = conflict.id;
+          opt.textContent = `${conflict.id} (${conflict.variants.length} names · ${conflict.totalRows} rows)`;
+          idSelect.appendChild(opt);
+        });
+        idSelect.value = activeId;
+        idSelect.disabled = isBusy;
+
+        renderNameDropdown();
+        renderPlanTable();
+        submitBtn.disabled = isBusy || includedIds.size === 0;
+      };
+
+      idSelect.addEventListener('change', () => {
+        activeId = idSelect.value;
+        renderState();
+      });
+
+      nameSelect.addEventListener('change', () => {
+        if (!activeId) return;
+        selectedNames[activeId] = nameSelect.value;
+        renderPlanTable();
+      });
+
+      selectAllCheckbox.addEventListener('change', () => {
+        if (selectAllCheckbox.checked) {
+          includedIds = new Set(conflicts.map((item) => item.id));
+        } else {
+          includedIds.clear();
+        }
+        renderState();
+      });
+
+      scanBtn.addEventListener('click', async () => {
+        errorBox.hidden = true;
+        noticeBox.hidden = true;
+        isScanning = true;
+        renderState();
+
+        try {
+          const response = await fetch('{{ url_for("scan_name_conflicts") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          });
+          const data = await response.json();
+          if (!response.ok || !data.ok) {
+            throw new Error((data && data.error) || 'Could not scan Google Sheet for conflicting names.');
+          }
+
+          const found = Array.isArray(data.conflicts) ? data.conflicts : [];
+          conflicts = found;
+          selectedNames = Object.create(null);
+          includedIds = new Set();
+
+          if (found.length === 0) {
+            activeId = '';
+            emptyIdMessage = 'No name conflicts found';
+            emptyNameMessage = 'No variants available';
+            const sheetLabel = data.spreadsheetName || 'Google Sheet';
+            noticeBox.textContent = `Scanned ${data.scannedRows || 0} rows in ${sheetLabel}: every station ID already has a unique cn_name.`;
+            noticeBox.hidden = false;
+          } else {
+            found.forEach((conflict) => {
+              selectedNames[conflict.id] = conflict.variants[0].cn_name;
+              includedIds.add(conflict.id);
+            });
+            activeId = found[0].id;
+            const stationWord = found.length === 1 ? 'station ID' : 'station IDs';
+            noticeBox.textContent = `Found ${found.length} ${stationWord} with conflicting cn_name values (scanned ${data.scannedRows || 0} rows). Review the target name for each ID below.`;
+            noticeBox.hidden = false;
+          }
+        } catch (err) {
+          errorBox.textContent = err.message || 'Could not scan Google Sheet for conflicting names.';
+          errorBox.hidden = false;
+        } finally {
+          isScanning = false;
+          renderState();
+        }
+      });
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        errorBox.hidden = true;
+        noticeBox.hidden = true;
+
+        const targets = conflicts.filter((item) => includedIds.has(item.id));
+        if (targets.length === 0) {
+          errorBox.textContent = 'Select at least one station ID to unify.';
+          errorBox.hidden = false;
+          return;
+        }
+
+        const mappings = targets.map((item) => ({
+          id: item.id,
+          cn_name: selectedNames[item.id] || item.variants[0].cn_name,
+          rowsToUpdate: getRowsToUpdateForStation(item),
+        }));
+        const totalRowsToUpdate = mappings.reduce((sum, item) => sum + item.rowsToUpdate, 0);
+        const previewLines = mappings
+          .slice(0, 10)
+          .map((item) => `- ${item.id} → ${item.cn_name} (${item.rowsToUpdate} rows)`)
+          .join('\n');
+        const extraLine = mappings.length > 10 ? `\n...and ${mappings.length - 10} more station(s).` : '';
+        const confirmed = window.confirm(
+          `Update cn_name in Google Sheets for ${mappings.length} station(s) (${totalRowsToUpdate} rows)?\n\n${previewLines}${extraLine}`
+        );
+        if (!confirmed) return;
+
+        isSubmitting = true;
+        renderState();
+
+        try {
+          const response = await fetch('{{ url_for("apply_name_unification") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mappings: mappings.map((item) => ({ id: item.id, cn_name: item.cn_name })),
+            }),
+          });
+          const data = await response.json();
+          if (!response.ok || !data.ok) {
+            throw new Error((data && data.error) || 'Could not update cn_name values in Google Sheet.');
+          }
+
+          const unifiedIds = new Set(mappings.map((item) => item.id));
+          conflicts = conflicts.filter((item) => !unifiedIds.has(item.id));
+          unifiedIds.forEach((id) => {
+            delete selectedNames[id];
+            includedIds.delete(id);
+          });
+
+          if (conflicts.length === 0) {
+            activeId = '';
+            emptyIdMessage = 'All selected stations unified — run check again if needed';
+            emptyNameMessage = 'Select a station ID first';
+          } else if (!getConflictById(activeId)) {
+            activeId = conflicts[0].id;
+          }
+
+          const sheetLabel = data.spreadsheetName || 'Google Sheet';
+          noticeBox.textContent = `Updated ${data.rowsUpdated || 0} row(s) across ${data.stationsUpdated || 0} station(s) in ${sheetLabel}.`;
+          noticeBox.hidden = false;
+        } catch (err) {
+          errorBox.textContent = err.message || 'Could not update cn_name values in Google Sheet.';
+          errorBox.hidden = false;
+        } finally {
+          isSubmitting = false;
+          renderState();
+        }
+      });
+
+      renderState();
+    })();
+
+    (() => {
+      const form = document.getElementById('tsv-form');
+      if (!form) return;
+
+      const columns = ['id', 'cn_name', 'date', 'min', 'max', 'avg', 'data_note'];
+      const textarea = document.getElementById('tsv-input');
+      const checkBtn = document.getElementById('tsv-check');
+      const submitBtn = document.getElementById('tsv-submit');
+      const clearBtn = document.getElementById('tsv-clear');
+      const errorBox = document.getElementById('tsv-error');
+      const noticeBox = document.getElementById('tsv-notice');
+      const checkView = document.getElementById('tsv-check-view');
+      const validCountEl = document.getElementById('tsv-valid-count');
+      const errorCardEl = document.getElementById('tsv-error-card');
+      const errorCountEl = document.getElementById('tsv-error-count');
+      const dateSummaryEl = document.getElementById('tsv-date-summary');
+      const tbody = document.getElementById('tsv-check-tbody');
+      const tableNoteEl = document.getElementById('tsv-table-note');
+
+      const MAX_PREVIEW_ROWS = 150;
+      let lastParsed = null;
+      let isSubmitting = false;
+
+      const isValidIsoDate = (text) => {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+        if (!match) return false;
+        const year = Number(match[1]);
+        const month = Number(match[2]);
+        const day = Number(match[3]);
+        const dt = new Date(Date.UTC(year, month - 1, day));
+        return (
+          dt.getUTCFullYear() === year &&
+          dt.getUTCMonth() === month - 1 &&
+          dt.getUTCDate() === day
+        );
+      };
+
+      const isValidNumericText = (text) => {
+        if (text === '') return true;
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return false;
+        return Number.isFinite(Number(text));
+      };
+
+      const analyzeTsv = (rawText) => {
+        if (!rawText || rawText.replace(/\t/g, '').trim() === '') {
+          return { empty: true, rows: [], validRows: [], invalidRows: [], dates: [] };
+        }
+
+        const lines = rawText.split(/\r\n|\n|\r/);
+        const rows = [];
+        const validRows = [];
+        const invalidRows = [];
+        const seenKeys = new Map();
+        const dateSet = new Set();
+
+        lines.forEach((rawLine, idx) => {
+          const lineNum = idx + 1;
+          if (rawLine.replace(/\t/g, '').trim() === '') return;
+
+          const cells = rawLine.split('\t');
+          const trimmedCells = cells.map((cell) => cell.trim());
+          let issue = '';
+
+          if (cells.length !== columns.length) {
+            if (cells.length < columns.length) {
+              const missing = columns.slice(cells.length).join(', ');
+              issue = `Missing ${columns.length - cells.length} col(s): ${missing}`;
+            } else {
+              issue = `Too many cols (+${cells.length - columns.length} extra)`;
+            }
+          } else if (
+            trimmedCells[0].toLowerCase() === 'id' &&
+            trimmedCells[1].toLowerCase() === 'cn_name' &&
+            trimmedCells[2].toLowerCase() === 'date'
+          ) {
+            issue = 'Header row (remove headers)';
+          } else {
+            const [idVal, nameVal, dateVal, minVal, maxVal, avgVal] = trimmedCells;
+            if (!idVal) {
+              issue = 'id is blank';
+            } else if (!nameVal) {
+              issue = 'cn_name is blank';
+            } else if (!isValidIsoDate(dateVal)) {
+              issue = 'date must be YYYY-MM-DD';
+            } else if (!isValidNumericText(minVal)) {
+              issue = 'min must be numeric';
+            } else if (!isValidNumericText(maxVal)) {
+              issue = 'max must be numeric';
+            } else if (!isValidNumericText(avgVal)) {
+              issue = 'avg must be numeric';
+            } else if (minVal === '' && maxVal === '' && avgVal === '') {
+              issue = 'All 3 temperatures are blank';
+            } else {
+              const key = `${idVal}\u0000${dateVal}`;
+              if (seenKeys.has(key)) {
+                issue = `Duplicate (id, date) from line ${seenKeys.get(key)}`;
+              } else {
+                seenKeys.set(key, lineNum);
+                dateSet.add(dateVal);
+              }
+            }
+          }
+
+          const entry = {
+            lineNum,
+            colCount: cells.length,
+            cells: trimmedCells,
+            issue,
+            valid: issue === '',
+          };
+          rows.push(entry);
+          if (entry.valid) {
+            validRows.push(entry);
+          } else {
+            invalidRows.push(entry);
+          }
+        });
+
+        const dates = Array.from(dateSet).sort();
+        return {
+          empty: rows.length === 0,
+          rows,
+          validRows,
+          invalidRows,
+          dates,
+        };
+      };
+
+      const formatDateSummary = (dates) => {
+        if (dates.length === 0) return '—';
+        if (dates.length === 1) return dates[0];
+        return `${dates.length} (${dates[0]} .. ${dates[dates.length - 1]})`;
+      };
+
+      const renderCheckView = (explicitCheck) => {
+        const result = analyzeTsv(textarea.value);
+        lastParsed = result;
+
+        if (result.empty) {
+          checkView.hidden = true;
+          tbody.textContent = '';
+          tableNoteEl.hidden = true;
+          submitBtn.disabled = true;
+          if (explicitCheck) {
+            errorBox.textContent = 'Paste at least one TSV row before checking.';
+            errorBox.hidden = false;
+          } else {
+            errorBox.hidden = true;
+          }
+          return;
+        }
+
+        validCountEl.textContent = String(result.validRows.length);
+        errorCountEl.textContent = String(result.invalidRows.length);
+        errorCardEl.classList.toggle('has-errors', result.invalidRows.length > 0);
+        dateSummaryEl.textContent = formatDateSummary(result.dates);
+
+        if (result.invalidRows.length > 0) {
+          const previewErrors = result.invalidRows
+            .slice(0, 8)
+            .map((row) => `Line ${row.lineNum} (${row.colCount}/7 cols): ${row.issue}`);
+          if (result.invalidRows.length > 8) {
+            previewErrors.push(`(+${result.invalidRows.length - 8} more issues in table below)`);
+          }
+          errorBox.textContent = previewErrors.join(' | ');
+          errorBox.hidden = false;
+        } else {
+          errorBox.hidden = true;
+        }
+
+        let displayRows = result.rows;
+        if (result.rows.length > MAX_PREVIEW_ROWS) {
+          if (result.invalidRows.length > 0) {
+            const invalidShown = result.invalidRows.slice(0, MAX_PREVIEW_ROWS);
+            const remainingSlots = MAX_PREVIEW_ROWS - invalidShown.length;
+            displayRows = invalidShown.concat(result.validRows.slice(0, remainingSlots));
+            tableNoteEl.textContent = `Showing ${displayRows.length} of ${result.rows.length} rows (invalid rows listed first).`;
+          } else {
+            displayRows = result.rows.slice(0, MAX_PREVIEW_ROWS);
+            tableNoteEl.textContent = `Showing the first ${MAX_PREVIEW_ROWS} of ${result.rows.length} valid rows.`;
+          }
+          tableNoteEl.hidden = false;
+        } else {
+          tableNoteEl.hidden = true;
+        }
+
+        tbody.textContent = '';
+        displayRows.forEach((row) => {
+          const tr = document.createElement('tr');
+          tr.className = row.valid ? 'tsv-row-valid' : 'tsv-row-invalid';
+
+          const lineTd = document.createElement('td');
+          lineTd.className = 'mono-cell';
+          lineTd.textContent = String(row.lineNum);
+          tr.appendChild(lineTd);
+
+          const colsTd = document.createElement('td');
+          colsTd.className = 'mono-cell ' + (row.colCount === columns.length ? 'tsv-cols-ok' : 'tsv-cols-bad');
+          colsTd.textContent = `${row.colCount}/7`;
+          tr.appendChild(colsTd);
+
+          const statusTd = document.createElement('td');
+          const badge = document.createElement('span');
+          badge.className = 'tsv-status-badge ' + (row.valid ? 'is-ok' : 'is-err');
+          badge.textContent = row.valid ? 'OK' : row.issue;
+          statusTd.appendChild(badge);
+          tr.appendChild(statusTd);
+
+          columns.forEach((_, colIdx) => {
+            const td = document.createElement('td');
+            if (colIdx >= row.cells.length) {
+              td.className = 'tsv-missing-cell';
+              td.textContent = 'missing';
+            } else if (colIdx === columns.length - 1 && row.cells.length > columns.length) {
+              const extra = row.cells.slice(columns.length).join(' | ');
+              td.textContent = `${row.cells[colIdx]} [+extra: ${extra}]`;
+            } else {
+              td.textContent = row.cells[colIdx];
+            }
+            tr.appendChild(td);
+          });
+
+          tbody.appendChild(tr);
+        });
+
+        checkView.hidden = false;
+        submitBtn.disabled = isSubmitting || result.invalidRows.length > 0 || result.validRows.length === 0;
+      };
+
+      const syncBusyState = () => {
+        textarea.disabled = isSubmitting;
+        checkBtn.disabled = isSubmitting;
+        clearBtn.disabled = isSubmitting;
+        submitBtn.textContent = isSubmitting ? 'Updating...' : 'Add Records to Google Sheet';
+        if (isSubmitting) {
+          submitBtn.disabled = true;
+        } else {
+          submitBtn.disabled = !lastParsed || lastParsed.empty || lastParsed.invalidRows.length > 0 || lastParsed.validRows.length === 0;
+        }
+      };
+
+      textarea.addEventListener('input', () => {
+        noticeBox.hidden = true;
+        renderCheckView(false);
+      });
+
+      checkBtn.addEventListener('click', () => {
+        noticeBox.hidden = true;
+        renderCheckView(true);
+      });
+
+      clearBtn.addEventListener('click', () => {
+        textarea.value = '';
+        errorBox.hidden = true;
+        noticeBox.hidden = true;
+        renderCheckView(false);
+        textarea.focus();
+      });
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        noticeBox.hidden = true;
+        renderCheckView(true);
+
+        if (!lastParsed || lastParsed.empty || lastParsed.invalidRows.length > 0 || lastParsed.validRows.length === 0) {
+          return;
+        }
+
+        const dateWord = lastParsed.dates.length === 1 ? 'date' : 'dates';
+        const confirmed = window.confirm(
+          `Send ${lastParsed.validRows.length} station record(s) across ${lastParsed.dates.length} ${dateWord} to Google Sheets and re-sort by date then id? Existing rows with the same id and date will be updated.`
+        );
+        if (!confirmed) return;
+
+        isSubmitting = true;
+        syncBusyState();
+
+        try {
+          const response = await fetch('{{ url_for("freely_add_records") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tsv: textarea.value }),
+          });
+          const data = await response.json();
+          if (!response.ok || !data.ok) {
+            throw new Error((data && data.error) || 'Could not add TSV records to Google Sheet.');
+          }
+          const sheetLabel = data.spreadsheetName || 'Google Sheet';
+          const datesCount = Array.isArray(data.dates) ? data.dates.length : lastParsed.dates.length;
+          if (data.sorted) {
+            noticeBox.textContent = `Update succeeded in ${sheetLabel} across ${datesCount} date(s): ${data.inserted || 0} new row(s) added, ${data.updated || 0} existing row(s) updated (${data.total || lastParsed.validRows.length} total), and spreadsheet re-sorted by date then id.`;
+            noticeBox.hidden = false;
+          } else {
+            noticeBox.textContent = `Saved ${data.inserted || 0} new row(s) and updated ${data.updated || 0} existing row(s) in ${sheetLabel}.`;
+            noticeBox.hidden = false;
+            errorBox.textContent = 'Note: the spreadsheet was NOT re-sorted because your deployed Apps Script does not include the sorting update yet. Paste the latest apps_script/Code.gs into Extensions > Apps Script and deploy a New version.';
+            errorBox.hidden = false;
+          }
+        } catch (err) {
+          errorBox.textContent = err.message || 'Could not add TSV records to Google Sheet.';
+          errorBox.hidden = false;
+        } finally {
+          isSubmitting = false;
+          syncBusyState();
         }
       });
     })();

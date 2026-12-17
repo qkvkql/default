@@ -29,16 +29,23 @@ function doPost(e) {
         ok: true,
         spreadsheetId: spreadsheet.getId(),
         spreadsheetName: spreadsheet.getName(),
-        sheetsApiEnabled: hasSheetsApi()
+        sheetsApiEnabled: hasSheetsApi(),
+        supportedActions: ["ping", "upsert", "upsertSort", "query", "scanNameConflicts", "unifyNames"]
       });
     }
     if (payload.action === "upsert") {
-      return jsonResponse(upsertRecords(sheet, spreadsheet, payload.records));
+      return jsonResponse(upsertRecords(sheet, spreadsheet, payload.records, Boolean(payload.sortAfterUpsert)));
     }
     if (payload.action === "query") {
       return jsonResponse(queryRecords(sheet, spreadsheet, payload));
     }
-    return jsonResponse({ ok: false, error: "Unsupported action." });
+    if (payload.action === "scanNameConflicts") {
+      return jsonResponse(scanNameConflicts(sheet, spreadsheet));
+    }
+    if (payload.action === "unifyNames") {
+      return jsonResponse(unifyNames(sheet, spreadsheet, payload.mappings));
+    }
+    return jsonResponse({ ok: false, error: "Unsupported action: " + String(payload.action || "") });
   } catch (error) {
     return jsonResponse({ ok: false, error: String(error) });
   }
@@ -62,7 +69,7 @@ function validateHeaders(sheet) {
   }
 }
 
-function upsertRecords(sheet, spreadsheet, records) {
+function upsertRecords(sheet, spreadsheet, records, sortAfterUpsert) {
   if (!Array.isArray(records) || records.length === 0) {
     throw new Error("No temperature rows were provided.");
   }
@@ -107,14 +114,55 @@ function upsertRecords(sheet, spreadsheet, records) {
     sheet.getRange(lastRow + 1, 1, additions.length, EXPECTED_HEADERS.length).setValues(additions);
   }
   SpreadsheetApp.flush();
+  let sorted = false;
+  if (sortAfterUpsert) {
+    sorted = sortSheetByDateAndId(sheet, spreadsheetId);
+  }
   return {
     ok: true,
     spreadsheetId: spreadsheetId,
     spreadsheetName: spreadsheet.getName(),
     inserted: additions.length,
     updated: updates.length,
-    total: records.length
+    total: records.length,
+    sorted: sorted
   };
+}
+
+function sortSheetByDateAndId(sheet, spreadsheetId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 2) {
+    return true;
+  }
+  const lastCol = Math.max(EXPECTED_HEADERS.length, sheet.getLastColumn());
+  if (hasSheetsApi() && typeof Sheets.Spreadsheets.batchUpdate === "function") {
+    Sheets.Spreadsheets.batchUpdate({
+      requests: [
+        {
+          sortRange: {
+            range: {
+              sheetId: sheet.getSheetId(),
+              startRowIndex: 1,
+              endRowIndex: lastRow,
+              startColumnIndex: 0,
+              endColumnIndex: lastCol
+            },
+            sortSpecs: [
+              { dimensionIndex: 2, sortOrder: "ASCENDING" },
+              { dimensionIndex: 0, sortOrder: "ASCENDING" }
+            ]
+          }
+        }
+      ]
+    }, spreadsheetId);
+  } else {
+    sheet.getRange(2, 1, lastRow - 1, lastCol).sort([
+      { column: 3, ascending: true },
+      { column: 1, ascending: true }
+    ]);
+  }
+  SpreadsheetApp.flush();
+  return true;
 }
 
 function scanIdDateRows(sheet, spreadsheetId, sheetTitle, lastRow, incomingDates, tz) {
@@ -192,6 +240,11 @@ function scanIdDateRows(sheet, spreadsheetId, sheetTitle, lastRow, incomingDates
 }
 
 function applyUpdates(sheet, spreadsheetId, sheetTitle, updates) {
+  applyRowRangeUpdates(sheet, spreadsheetId, sheetTitle, updates, 1, EXPECTED_HEADERS.length, "USER_ENTERED");
+}
+
+function applyRowRangeUpdates(sheet, spreadsheetId, sheetTitle, updates, startCol, numCols, valueInputOption) {
+  if (updates.length === 0) return;
   updates.sort(function (a, b) { return a.rowNumber - b.rowNumber; });
   const blocks = [];
   updates.forEach(function (item) {
@@ -210,24 +263,277 @@ function applyUpdates(sheet, spreadsheetId, sheetTitle, updates) {
 
   if (hasSheetsApi()) {
     const quotedTitle = quoteSheetName(sheetTitle);
-    const endColLetter = String.fromCharCode(64 + EXPECTED_HEADERS.length);
+    const startColLetter = String.fromCharCode(64 + startCol);
+    const endColLetter = String.fromCharCode(64 + startCol + numCols - 1);
     for (let i = 0; i < blocks.length; i += BATCH_UPDATE_MAX_RANGES) {
       const slice = blocks.slice(i, i + BATCH_UPDATE_MAX_RANGES).map(function (block) {
         return {
-          range: quotedTitle + "!A" + block.startRow + ":" + endColLetter + block.endRow,
+          range: quotedTitle + "!" + startColLetter + block.startRow + ":" + endColLetter + block.endRow,
           values: block.rows
         };
       });
       Sheets.Spreadsheets.Values.batchUpdate({
-        valueInputOption: "USER_ENTERED",
+        valueInputOption: valueInputOption,
         data: slice
       }, spreadsheetId);
     }
   } else {
     blocks.forEach(function (block) {
-      sheet.getRange(block.startRow, 1, block.rows.length, EXPECTED_HEADERS.length).setValues(block.rows);
+      sheet.getRange(block.startRow, startCol, block.rows.length, numCols).setValues(block.rows);
     });
   }
+}
+
+function parseDateSortKey(rawDate, useSheetsApi, tz) {
+  if (rawDate === "" || rawDate === null || rawDate === undefined) return null;
+  if (useSheetsApi) {
+    if (typeof rawDate === "number" && Number.isFinite(rawDate)) {
+      return Math.floor(rawDate);
+    }
+    const text = String(rawDate).trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      return isoToSerial(text);
+    }
+    return null;
+  }
+  if (isDateValue(rawDate)) {
+    const ms = rawDate.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof rawDate === "number" && Number.isFinite(rawDate)) {
+    const iso = serialToIso(rawDate);
+    return Utilities.parseDate(iso + " 00:00:00", tz, "yyyy-MM-dd HH:mm:ss").getTime();
+  }
+  const text = String(rawDate).trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return Utilities.parseDate(text + " 00:00:00", tz, "yyyy-MM-dd HH:mm:ss").getTime();
+  }
+  return null;
+}
+
+function sortKeyToIso(key, useSheetsApi, tz) {
+  if (key === null || key === undefined) return "";
+  return useSheetsApi ? serialToIso(key) : Utilities.formatDate(new Date(key), tz, "yyyy-MM-dd");
+}
+
+function compareStationIds(a, b) {
+  const numA = Number(a.id);
+  const numB = Number(b.id);
+  if (Number.isFinite(numA) && Number.isFinite(numB) && numA !== numB) {
+    return numA - numB;
+  }
+  return String(a.id).localeCompare(String(b.id), undefined, { numeric: true, sensitivity: "base" });
+}
+
+function scanNameConflicts(sheet, spreadsheet) {
+  const lastRow = sheet.getLastRow();
+  const spreadsheetId = spreadsheet.getId();
+  const spreadsheetName = spreadsheet.getName();
+  if (lastRow <= 1) {
+    return {
+      ok: true,
+      spreadsheetId: spreadsheetId,
+      spreadsheetName: spreadsheetName,
+      conflicts: [],
+      scannedRows: 0
+    };
+  }
+
+  const useSheetsApi = hasSheetsApi();
+  const quotedTitle = quoteSheetName(sheet.getName());
+  const tz = Session.getScriptTimeZone();
+  const byId = Object.create(null);
+  let scannedRows = 0;
+
+  for (let startRow = 2; startRow <= lastRow; startRow += COLUMN_CHUNK_SIZE) {
+    const endRow = Math.min(lastRow, startRow + COLUMN_CHUNK_SIZE - 1);
+    const rowCount = endRow - startRow + 1;
+    const rows = useSheetsApi
+      ? ((Sheets.Spreadsheets.Values.get(spreadsheetId, quotedTitle + "!A" + startRow + ":C" + endRow, {
+          valueRenderOption: "UNFORMATTED_VALUE",
+          dateTimeRenderOption: "SERIAL_NUMBER"
+        }).values) || [])
+      : sheet.getRange(startRow, 1, rowCount, 3).getValues();
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || row.length === 0) continue;
+      const rawId = row[0];
+      const idKey = rawId === null || rawId === undefined ? "" : String(rawId).trim();
+      if (!idKey) continue;
+
+      const rawName = row[1];
+      const cnName = rawName === null || rawName === undefined ? "" : String(rawName).trim();
+      if (!cnName) continue;
+
+      scannedRows++;
+      const dateKey = parseDateSortKey(row[2], useSheetsApi, tz);
+
+      let station = byId[idKey];
+      if (!station) {
+        station = { id: idKey, totalRows: 0, variants: Object.create(null) };
+        byId[idKey] = station;
+      }
+      station.totalRows++;
+
+      let variant = station.variants[cnName];
+      if (!variant) {
+        variant = { cn_name: cnName, count: 0, minDateKey: null, maxDateKey: null };
+        station.variants[cnName] = variant;
+      }
+      variant.count++;
+
+      if (dateKey !== null) {
+        if (variant.minDateKey === null || dateKey < variant.minDateKey) {
+          variant.minDateKey = dateKey;
+        }
+        if (variant.maxDateKey === null || dateKey > variant.maxDateKey) {
+          variant.maxDateKey = dateKey;
+        }
+      }
+    }
+  }
+
+  const conflicts = [];
+  Object.keys(byId).forEach(function (idKey) {
+    const station = byId[idKey];
+    const variantNames = Object.keys(station.variants);
+    if (variantNames.length < 2) return;
+
+    const variants = variantNames.map(function (name) {
+      const v = station.variants[name];
+      return {
+        cn_name: v.cn_name,
+        count: v.count,
+        minDate: sortKeyToIso(v.minDateKey, useSheetsApi, tz),
+        maxDate: sortKeyToIso(v.maxDateKey, useSheetsApi, tz)
+      };
+    });
+
+    variants.sort(function (a, b) {
+      if (a.maxDate !== b.maxDate) {
+        if (!a.maxDate) return 1;
+        if (!b.maxDate) return -1;
+        return b.maxDate.localeCompare(a.maxDate);
+      }
+      if (a.count !== b.count) return b.count - a.count;
+      return a.cn_name.localeCompare(b.cn_name);
+    });
+
+    conflicts.push({
+      id: station.id,
+      totalRows: station.totalRows,
+      variants: variants
+    });
+  });
+
+  conflicts.sort(compareStationIds);
+  return {
+    ok: true,
+    spreadsheetId: spreadsheetId,
+    spreadsheetName: spreadsheetName,
+    conflicts: conflicts,
+    scannedRows: scannedRows
+  };
+}
+
+function unifyNames(sheet, spreadsheet, mappings) {
+  if (!Array.isArray(mappings) || mappings.length === 0) {
+    throw new Error("No station name mappings were provided.");
+  }
+
+  const targetById = Object.create(null);
+  const updatedCountById = Object.create(null);
+  const cleanedMappings = [];
+  mappings.forEach(function (item) {
+    const rawId = item ? item.id : "";
+    if ((typeof rawId !== "string" && typeof rawId !== "number") || String(rawId).trim() === "") {
+      throw new Error("Each unification item needs a valid id.");
+    }
+    const idKey = String(rawId).trim();
+    const targetName = item && item.cn_name !== null && item.cn_name !== undefined
+      ? String(item.cn_name).trim()
+      : "";
+    if (!targetName) {
+      throw new Error("Each unification item needs a non-empty cn_name.");
+    }
+    if (targetById[idKey] !== undefined) {
+      throw new Error("Duplicate station id in unification request: " + idKey);
+    }
+    targetById[idKey] = targetName;
+    updatedCountById[idKey] = 0;
+    cleanedMappings.push({ id: idKey, cn_name: targetName });
+  });
+
+  const lastRow = sheet.getLastRow();
+  const spreadsheetId = spreadsheet.getId();
+  const sheetTitle = sheet.getName();
+  const spreadsheetName = spreadsheet.getName();
+
+  if (lastRow <= 1) {
+    return {
+      ok: true,
+      spreadsheetId: spreadsheetId,
+      spreadsheetName: spreadsheetName,
+      stationsRequested: cleanedMappings.length,
+      stationsUpdated: 0,
+      rowsUpdated: 0,
+      details: cleanedMappings.map(function (m) {
+        return { id: m.id, cn_name: m.cn_name, rowsUpdated: 0 };
+      })
+    };
+  }
+
+  const useSheetsApi = hasSheetsApi();
+  const quotedTitle = quoteSheetName(sheetTitle);
+  const updates = [];
+
+  for (let startRow = 2; startRow <= lastRow; startRow += COLUMN_CHUNK_SIZE) {
+    const endRow = Math.min(lastRow, startRow + COLUMN_CHUNK_SIZE - 1);
+    const rowCount = endRow - startRow + 1;
+    const rows = useSheetsApi
+      ? ((Sheets.Spreadsheets.Values.get(spreadsheetId, quotedTitle + "!A" + startRow + ":B" + endRow, {
+          valueRenderOption: "UNFORMATTED_VALUE"
+        }).values) || [])
+      : sheet.getRange(startRow, 1, rowCount, 2).getValues();
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || row.length === 0) continue;
+      const rawId = row[0];
+      const idKey = rawId === null || rawId === undefined ? "" : String(rawId).trim();
+      if (!idKey || targetById[idKey] === undefined) continue;
+
+      const targetName = targetById[idKey];
+      const currentName = row[1] === null || row[1] === undefined ? "" : String(row[1]);
+      if (currentName === targetName) continue;
+
+      updates.push({ rowNumber: startRow + i, values: [targetName] });
+      updatedCountById[idKey] += 1;
+    }
+  }
+
+  if (updates.length > 0) {
+    applyRowRangeUpdates(sheet, spreadsheetId, sheetTitle, updates, 2, 1, "RAW");
+    SpreadsheetApp.flush();
+  }
+
+  let stationsUpdated = 0;
+  const details = cleanedMappings.map(function (m) {
+    const count = updatedCountById[m.id];
+    if (count > 0) stationsUpdated += 1;
+    return { id: m.id, cn_name: m.cn_name, rowsUpdated: count };
+  });
+
+  return {
+    ok: true,
+    spreadsheetId: spreadsheetId,
+    spreadsheetName: spreadsheetName,
+    stationsRequested: cleanedMappings.length,
+    stationsUpdated: stationsUpdated,
+    rowsUpdated: updates.length,
+    details: details
+  };
 }
 
 function formatCellValue(value) {

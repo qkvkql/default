@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from openpyxl import load_workbook
 ROOT = Path(__file__).resolve().parent
 SETTINGS_FILE = ROOT / "settings.json"
 REQUIRED_COLUMNS = ("id", "cn_name", "min", "max", "avg", "data_note")
+TSV_COLUMNS = ("id", "cn_name", "date", "min", "max", "avg", "data_note")
 app = Flask(__name__)
 app.secret_key = "local-temperature-records-console"
 
@@ -248,7 +250,18 @@ def connect():
         save_settings(settings)
     try:
         result = call_apps_script({"action": "ping"})
-        flash(f"Connected successfully to {result.get('spreadsheetName', 'Google Spreadsheet')}.", "success")
+        spreadsheet_name = result.get("spreadsheetName", "Google Spreadsheet")
+        supported = result.get("supportedActions")
+        required_actions = ("scanNameConflicts", "unifyNames", "upsertSort")
+        if isinstance(supported, list) and all(action in supported for action in required_actions):
+            flash(f"Connected successfully to {spreadsheet_name} (latest Apps Script actions active).", "success")
+        else:
+            flash(
+                f"Connected to {spreadsheet_name}, but this /exec URL is still running an older Apps Script version "
+                f"missing some latest features (name unification / auto-sorting). Save Code.gs, choose Deploy > "
+                f"Manage deployments > Edit > Version: New version > Deploy (or update the /exec URL here if you created a new deployment).",
+                "error",
+            )
     except ImportProblem as exc:
         flash(str(exc), "error")
     return redirect(url_for("index"))
@@ -330,6 +343,207 @@ def query_spreadsheet():
                 "ok": True,
                 "records": records,
                 "total": result.get("total", len(records)),
+                "spreadsheetName": result.get("spreadsheetName", ""),
+            }
+        )
+    except ImportProblem as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+def call_apps_script_with_upgrade_hint(payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return call_apps_script(payload)
+    except ImportProblem as exc:
+        if "Unsupported action" in str(exc):
+            raise ImportProblem(
+                "The configured /exec URL is still serving an older Apps Script version (returned \"Unsupported action.\"). "
+                "In Apps Script, save Code.gs, then either update the existing deployment via "
+                "Deploy > Manage deployments > Edit > Version: New version > Deploy, or paste the new /exec URL "
+                "into Local settings if you created a new deployment."
+            ) from None
+        raise
+
+
+@app.post("/unify-names/scan")
+def scan_name_conflicts():
+    try:
+        result = call_apps_script_with_upgrade_hint({"action": "scanNameConflicts"})
+        return jsonify(
+            {
+                "ok": True,
+                "conflicts": result.get("conflicts", []),
+                "scannedRows": result.get("scannedRows", 0),
+                "spreadsheetName": result.get("spreadsheetName", ""),
+            }
+        )
+    except ImportProblem as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.post("/unify-names/apply")
+def apply_name_unification():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Invalid JSON request body."}), 400
+
+    raw_mappings = payload.get("mappings")
+    try:
+        if not isinstance(raw_mappings, list) or not raw_mappings:
+            raise ImportProblem("Select at least one station ID and target cn_name to unify.")
+
+        cleaned_mappings: list[dict[str, str]] = []
+        seen_ids: set[str] = set()
+        for item in raw_mappings:
+            if not isinstance(item, dict):
+                raise ImportProblem("Each unification entry must be an object with id and cn_name.")
+            try:
+                station_id = str(clean_id(item.get("id")))
+            except ValueError as exc:
+                raise ImportProblem(f"Invalid station id in unification request: {exc}") from None
+            target_name = str(item.get("cn_name") or "").strip()
+            if not target_name:
+                raise ImportProblem(f"Select a non-empty cn_name for station id {station_id}.")
+            if station_id in seen_ids:
+                raise ImportProblem(f"Duplicate station id in unification request: {station_id}")
+            seen_ids.add(station_id)
+            cleaned_mappings.append({"id": station_id, "cn_name": target_name})
+
+        result = call_apps_script_with_upgrade_hint({"action": "unifyNames", "mappings": cleaned_mappings})
+        return jsonify(
+            {
+                "ok": True,
+                "stationsRequested": result.get("stationsRequested", len(cleaned_mappings)),
+                "stationsUpdated": result.get("stationsUpdated", 0),
+                "rowsUpdated": result.get("rowsUpdated", 0),
+                "details": result.get("details", []),
+                "spreadsheetName": result.get("spreadsheetName", ""),
+            }
+        )
+    except ImportProblem as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+def parse_tsv_id(raw_value: str) -> int | str:
+    text = str(clean_id(raw_value))
+    if text == "0" or re.fullmatch(r"[1-9]\d*", text):
+        return int(text)
+    return text
+
+
+def parse_tsv_temperature(raw_value: str, column: str) -> int | float | str:
+    text = raw_value.strip()
+    if "_" in text:
+        raise ValueError(f"{column} must be numeric")
+    return clean_temperature(text, column)
+
+
+def parse_tsv_records(tsv_text: Any) -> dict[str, Any]:
+    if not isinstance(tsv_text, str) or not tsv_text.replace("\t", "").strip():
+        raise ImportProblem("Paste at least one TSV row before submitting.")
+
+    lines = re.split(r"\r\n|\n|\r", tsv_text)
+    records: list[dict[str, Any]] = []
+    errors: list[str] = []
+    seen_keys: dict[tuple[str, str], int] = {}
+    dates: set[str] = set()
+
+    for line_num, raw_line in enumerate(lines, start=1):
+        if raw_line.replace("\t", "").strip() == "":
+            continue
+
+        cells = raw_line.split("\t")
+        if len(cells) != len(TSV_COLUMNS):
+            if len(cells) < len(TSV_COLUMNS):
+                missing_cols = ", ".join(TSV_COLUMNS[len(cells) :])
+                errors.append(
+                    f"Line {line_num}: expected {len(TSV_COLUMNS)} columns, got {len(cells)} (missing {missing_cols})."
+                )
+            else:
+                errors.append(
+                    f"Line {line_num}: expected {len(TSV_COLUMNS)} columns, got {len(cells)} (too many columns)."
+                )
+            continue
+
+        if (
+            cells[0].strip().lower() == "id"
+            and cells[1].strip().lower() == "cn_name"
+            and cells[2].strip().lower() == "date"
+        ):
+            errors.append(f"Line {line_num}: looks like a header row; paste data rows without headers.")
+            continue
+
+        try:
+            record_id = parse_tsv_id(cells[0])
+            cn_name = cells[1].strip()
+            if not cn_name:
+                raise ValueError("cn_name is blank")
+            record_date = parse_iso_date(cells[2], "date must be in YYYY-MM-DD format")
+            min_val = parse_tsv_temperature(cells[3], "min")
+            max_val = parse_tsv_temperature(cells[4], "max")
+            avg_val = parse_tsv_temperature(cells[5], "avg")
+            if min_val == "" and max_val == "" and avg_val == "":
+                raise ValueError("at least one of min, max, or avg must be present")
+            data_note = clean_note(cells[6])
+        except (ValueError, ImportProblem) as exc:
+            errors.append(f"Line {line_num}: {exc}")
+            continue
+
+        key = (str(record_id), record_date)
+        if key in seen_keys:
+            errors.append(
+                f"Line {line_num}: duplicate (id, date) pair ({key[0]}, {key[1]}), already on line {seen_keys[key]}."
+            )
+            continue
+        seen_keys[key] = line_num
+        dates.add(record_date)
+
+        records.append(
+            {
+                "id": record_id,
+                "cn_name": cn_name,
+                "date": record_date,
+                "min": min_val,
+                "max": max_val,
+                "avg": avg_val,
+                "data_note": data_note,
+            }
+        )
+
+    if errors:
+        summary = "; ".join(errors[:8])
+        if len(errors) > 8:
+            summary += f" (+{len(errors) - 8} more)"
+        raise ImportProblem(f"TSV check failed: {summary}")
+
+    if not records:
+        raise ImportProblem("No data rows found in the pasted TSV.")
+
+    return {
+        "records": records,
+        "dates": sorted(dates),
+        "total": len(records),
+    }
+
+
+@app.post("/freely-add")
+def freely_add_records():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Invalid JSON request body."}), 400
+
+    try:
+        parsed = parse_tsv_records(payload.get("tsv"))
+        result = call_apps_script(
+            {"action": "upsert", "records": parsed["records"], "sortAfterUpsert": True}
+        )
+        return jsonify(
+            {
+                "ok": True,
+                "inserted": result.get("inserted", 0),
+                "updated": result.get("updated", 0),
+                "total": result.get("total", parsed["total"]),
+                "dates": parsed["dates"],
+                "sorted": bool(result.get("sorted")),
                 "spreadsheetName": result.get("spreadsheetName", ""),
             }
         )
