@@ -81,6 +81,16 @@ function applyDataRowPadding(value, syncInput = true) {
     updateRowHeightDisplay();
 }
 
+function updateRowPaddingControls() {
+    [rowPaddingSlider, rowPaddingInput, btnRowPaddingDec, btnRowPaddingInc, btnRowPaddingReset]
+        .forEach(control => {
+            if (control) control.disabled = false;
+        });
+    if (dataTable) {
+        dataTable.style.setProperty('--data-row-padding-y', `${currentRowPaddingY}px`);
+    }
+}
+
 if (rowPaddingSlider) {
     rowPaddingSlider.addEventListener('input', (e) => applyDataRowPadding(e.target.value));
 }
@@ -213,15 +223,30 @@ controlsToggle.addEventListener('click', () => {
 });
 
 function loadDataToTable(sourceKey) {
-    const mySortBys = [
-        { key: 'east_asia', order: 'desc' },
-        { key: 'settlement', order: 'desc' },
-    ];
+    updateRowPaddingControls();
 
     let originalData = array_of_stations_by_different_filters[sourceKey];
     let deepCopyData = JSON.parse(JSON.stringify(originalData));
 
-    let whichSource = multiAttributeSortSafe(deepCopyData, mySortBys);
+    let whichSource;
+    if (sourceKey === '各区最冷') {
+        whichSource = sortTemperatureWinnerRows(deepCopyData, [
+            { key: 'min', order: 'asc' },
+            { key: 'max', order: 'asc' },
+            { key: 'avg', order: 'asc' },
+        ]);
+    } else if (sourceKey === '各区最热') {
+        whichSource = sortTemperatureWinnerRows(deepCopyData, [
+            { key: 'max', order: 'desc' },
+            { key: 'min', order: 'desc' },
+            { key: 'avg', order: 'desc' },
+        ]);
+    } else {
+        whichSource = multiAttributeSortSafe(deepCopyData, [
+            { key: 'east_asia', order: 'desc' },
+            { key: 'settlement', order: 'desc' },
+        ]);
+    }
 
     const config = versions[currentVersion];
     const data = replaceAttributeNames(
@@ -286,10 +311,6 @@ function loadDataToTable(sourceKey) {
             td.classList.add(`col-${col}`);
             if (col === '地点') {
                 td.classList.add('data-td');
-                if (sourceSelect.value === '明星站') {
-                    td.classList.add('star-height');
-                    tr.classList.add('star-row');
-                }
             }
             tr.appendChild(td);
         });
@@ -327,11 +348,6 @@ function loadDataToTable(sourceKey) {
         nameIcons.innerHTML = icon2;
         nameContainer.append(nameText, nameIcons);
         nameTd.replaceChildren(nameContainer);
-
-        if (isStar) {
-            nameTd.style.fontSize = '72px';
-            nameTd.style.fontFamily = "'stkaiti', 'Segoe UI Emoji', 'Noto Color Emoji', 'Apple Color Emoji', sans-serif";
-        }
 
         // Special column handling based on version
         if (currentVersion === 'classic') {
@@ -703,6 +719,28 @@ function multiAttributeSortSafe(data, criteria) {
             else {
                 if (valA < valB) return -1 * direction;
                 if (valA > valB) return 1 * direction;
+            }
+        }
+        return 0;
+    });
+}
+
+function sortTemperatureWinnerRows(data, criteria) {
+    const numberOrNull = value => {
+        if (value === '' || value === null || value === undefined) return null;
+        const number = Number(value);
+        return Number.isFinite(number) ? number : null;
+    };
+
+    return [...data].sort((a, b) => {
+        for (const { key, order } of criteria) {
+            const valueA = numberOrNull(a[key]);
+            const valueB = numberOrNull(b[key]);
+            if (valueA === null && valueB === null) continue;
+            if (valueA === null) return 1;
+            if (valueB === null) return -1;
+            if (valueA !== valueB) {
+                return order === 'desc' ? valueB - valueA : valueA - valueB;
             }
         }
         return 0;

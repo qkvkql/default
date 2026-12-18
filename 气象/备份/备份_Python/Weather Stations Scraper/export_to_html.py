@@ -139,14 +139,78 @@ def arr_star12():
     esArr = [e for e in sortedArr if e['is_star'] == 'Y']
     return esArr
 
+def _region_key(station):
+    value = station.get('region_id')
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return ''
+    return str(value).strip()
+
+def _temperature_value(station, key):
+    value = station.get(key)
+    if value is None or value == '':
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+def regional_temperature_winners(regional_key, regional_mode, overall_extremes):
+    """Select each region's extreme plus each overall cross-region extreme."""
+    stations_with_region = [station for station in sortedArr if _region_key(station)]
+    regional_extremes = {}
+
+    for station in stations_with_region:
+        value = _temperature_value(station, regional_key)
+        if value is None:
+            continue
+        region = _region_key(station)
+        current = regional_extremes.get(region)
+        if current is None or (
+            (regional_mode == 'min' and value < current)
+            or (regional_mode == 'max' and value > current)
+        ):
+            regional_extremes[region] = value
+
+    selected = {
+        id(station)
+        for station in stations_with_region
+        if (value := _temperature_value(station, regional_key)) is not None
+        and value == regional_extremes.get(_region_key(station))
+    }
+
+    for overall_key, overall_mode in overall_extremes:
+        overall_values = [
+            value for station in stations_with_region
+            if (value := _temperature_value(station, overall_key)) is not None
+        ]
+        if not overall_values:
+            continue
+        overall_extreme = min(overall_values) if overall_mode == 'min' else max(overall_values)
+        selected.update(
+            id(station)
+            for station in stations_with_region
+            if _temperature_value(station, overall_key) == overall_extreme
+        )
+
+    return [station for station in sortedArr if id(station) in selected]
+
+def arr_cold_winner():
+    return regional_temperature_winners('min', 'min', [('max', 'min'), ('avg', 'min')])
+
+def arr_hot_winner():
+    return regional_temperature_winners('max', 'max', [('min', 'max'), ('avg', 'max')])
+
 # 把多个定制的对象数组导出到js文件
 def export_to_JS():
     json_all_stations = json.dumps(sortedArr, indent=4) #全部有数据的站
     json_ea_stations = json.dumps(arr_east_asia(), indent=4) # 东亚json
     json_east_siberia_stations = json.dumps(arr_east_siberia(), indent=4) # east siberia
     json_star12_stations = json.dumps(arr_star12(), indent=4) # 首页明星站
+    json_cold_winner = json.dumps(arr_cold_winner(), indent=4) # 各区最冷
+    json_hot_winner = json.dumps(arr_hot_winner(), indent=4) # 各区最热
 
-    js_all_stations = f'export const array_of_stations_by_different_filters = {{\n"汇总": {json_all_stations}, \n"东亚": {json_ea_stations}, \n"西伯利亚": {json_east_siberia_stations}, \n"明星站": {json_star12_stations}}};'
+    js_all_stations = f'export const array_of_stations_by_different_filters = {{\n"汇总": {json_all_stations}, \n"东亚": {json_ea_stations}, \n"西伯利亚": {json_east_siberia_stations}, \n"明星站": {json_star12_stations}, \n"各区最冷": {json_cold_winner}, \n"各区最热": {json_hot_winner}}};'
     with open(to_js_path, "w", encoding="utf-8") as f:
         f.write(js_all_stations)
 

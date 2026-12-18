@@ -584,16 +584,6 @@ tbody td.col-🌏 {
     vertical-align: middle;
 }
 
-tbody tr.star-row td.col-🌏 {
-    font-size: 100px;
-    line-height: 1;
-    /* Maximize size within star-height (104px) */
-}
-
-.star-height {
-    height: 104px;
-}
-
 td.col-地点,
 .col-地点 {
     text-align: center;
@@ -619,11 +609,6 @@ td.col-地点,
     white-space: nowrap !important;
     overflow: hidden;
     text-overflow: clip;
-}
-
-/* Force nowrap for STAR rows to allow font resizing to work */
-tr.star-row .name-text {
-    white-space: nowrap !important;
 }
 
 .name-icons {
