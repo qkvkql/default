@@ -22,8 +22,12 @@
                 <select id="data-source">
                     <!-- Options will be filled by JS -->
                 </select>
+                <span id="station-count" class="station-count" role="status" aria-live="polite">共 0 个站点</span>
                 <label for="date-input" style="margin-left: 15px;">日期:</label>
-                <input type="date" id="date-input">
+                <input type="text" id="date-input" placeholder="YYYY-MM-DD" maxlength="10"
+                    pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false"
+                    aria-describedby="date-input-error">
+                <span id="date-input-error" class="date-input-error" role="alert" hidden>请输入有效日期，格式为 YYYY-MM-DD</span>
             </div>
             <div class="input-group">
                 <label>版本:</label>

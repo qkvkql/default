@@ -87,6 +87,26 @@ body {
     font-weight: bold;
 }
 
+.station-count {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 4px;
+    background-color: #444;
+    color: #a8dadc;
+    white-space: nowrap;
+}
+
+#date-input {
+    width: 14ch;
+    padding: 8px;
+    font-size: 16px;
+}
+
+.date-input-error {
+    color: #ffadad;
+    margin-left: 8px;
+}
+
 .radio-label {
     margin-right: 15px;
     cursor: pointer;

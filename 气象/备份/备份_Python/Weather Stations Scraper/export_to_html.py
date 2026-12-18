@@ -156,42 +156,46 @@ def _temperature_value(station, key):
     return number if math.isfinite(number) else None
 
 def regional_temperature_winners(regional_key, regional_mode, overall_extremes):
-    """Select each region's extreme plus each overall cross-region extreme."""
-    stations_with_region = [station for station in sortedArr if _region_key(station)]
-    regional_extremes = {}
+    """Select regional and group extremes separately for East Asia and other stations."""
+    groups = {True: [], False: []}
+    for station in sortedArr:
+        if _region_key(station):
+            groups[station.get('east_asia') == 'Y'].append(station)
 
-    for station in stations_with_region:
-        value = _temperature_value(station, regional_key)
-        if value is None:
-            continue
-        region = _region_key(station)
-        current = regional_extremes.get(region)
-        if current is None or (
-            (regional_mode == 'min' and value < current)
-            or (regional_mode == 'max' and value > current)
-        ):
-            regional_extremes[region] = value
+    selected = set()
+    for stations in groups.values():
+        regional_extremes = {}
+        for station in stations:
+            value = _temperature_value(station, regional_key)
+            if value is None:
+                continue
+            region = _region_key(station)
+            current = regional_extremes.get(region)
+            if current is None or (
+                (regional_mode == 'min' and value < current)
+                or (regional_mode == 'max' and value > current)
+            ):
+                regional_extremes[region] = value
 
-    selected = {
-        id(station)
-        for station in stations_with_region
-        if (value := _temperature_value(station, regional_key)) is not None
-        and value == regional_extremes.get(_region_key(station))
-    }
-
-    for overall_key, overall_mode in overall_extremes:
-        overall_values = [
-            value for station in stations_with_region
-            if (value := _temperature_value(station, overall_key)) is not None
-        ]
-        if not overall_values:
-            continue
-        overall_extreme = min(overall_values) if overall_mode == 'min' else max(overall_values)
         selected.update(
-            id(station)
-            for station in stations_with_region
-            if _temperature_value(station, overall_key) == overall_extreme
+            id(station) for station in stations
+            if (value := _temperature_value(station, regional_key)) is not None
+            and value == regional_extremes.get(_region_key(station))
         )
+
+        for overall_key, overall_mode in overall_extremes:
+            overall_values = [
+                value for station in stations
+                if (value := _temperature_value(station, overall_key)) is not None
+            ]
+            if not overall_values:
+                continue
+            overall_extreme = min(overall_values) if overall_mode == 'min' else max(overall_values)
+            selected.update(
+                id(station)
+                for station in stations
+                if _temperature_value(station, overall_key) == overall_extreme
+            )
 
     return [station for station in sortedArr if id(station) in selected]
 

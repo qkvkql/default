@@ -26,6 +26,7 @@ let currentWidths = [...versions[currentVersion].widths];
 
 // DOM Elements
 const sourceSelect = document.getElementById('data-source');
+const stationCount = document.getElementById('station-count');
 const btnLoad = document.getElementById('btn-load');
 const tableBody = document.getElementById('table-body');
 const headerRow = document.getElementById('column-headers');
@@ -37,6 +38,8 @@ const btnSubmitWidths = document.getElementById('btn-submit-widths');
 const widthErrorMsg = document.getElementById('width-error-msg');
 const versionRadios = document.getElementsByName('table-version');
 const dateInput = document.getElementById('date-input');
+const dateInputError = document.getElementById('date-input-error');
+let reportDate = '';
 const controlsWrapper = document.getElementById('controls-wrapper');
 const controlsToggle = document.getElementById('controls-toggle');
 const btnToolImprecise = document.getElementById('btn-tool-imprecise');
@@ -148,7 +151,13 @@ if (document.fonts && document.fonts.ready) {
 }
 
 // --- 2. INITIALIZE DROPDOWN ---
-Object.keys(array_of_stations_by_different_filters).forEach(key => {
+const preferredSourceOrder = ['汇总', '各区最冷', '各区最热', '明星站', '东亚', '西伯利亚'];
+const sourceKeys = Object.keys(array_of_stations_by_different_filters);
+const orderedSourceKeys = [
+    ...preferredSourceOrder.filter(key => sourceKeys.includes(key)),
+    ...sourceKeys.filter(key => !preferredSourceOrder.includes(key)),
+];
+orderedSourceKeys.forEach(key => {
     const option = document.createElement('option');
     option.value = key;
     option.innerText = key;
@@ -199,13 +208,44 @@ sourceSelect.addEventListener('change', () => {
     loadDataToTable(sourceSelect.value);
 });
 
-dateInput.addEventListener('change', () => {
+function isValidReportDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return false;
+    const [, yearText, monthText, dayText] = match;
+    const year = Number(yearText);
+    const month = Number(monthText);
+    const day = Number(dayText);
+    if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+    const date = new Date(0);
+    date.setUTCFullYear(year, month - 1, day);
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function applyReportDate() {
+    const valid = isValidReportDate(dateInput.value);
+    dateInput.setAttribute('aria-invalid', String(!valid));
+    dateInputError.hidden = valid;
+    if (!valid || dateInput.value === reportDate) return;
+    reportDate = dateInput.value;
     loadDataToTable(sourceSelect.value);
+}
+
+dateInput.addEventListener('input', () => {
+    dateInput.removeAttribute('aria-invalid');
+    dateInputError.hidden = true;
+});
+dateInput.addEventListener('change', applyReportDate);
+dateInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        applyReportDate();
+    }
 });
 
 // Load the first dataset by default on startup
 window.onload = () => {
-    dateInput.value = getCurrentDateByOffset(8);
+    reportDate = getCurrentDateByOffset(8);
+    dateInput.value = reportDate;
     renderWidthInputs();
     loadDataToTable(sourceSelect.value);
 };
@@ -225,7 +265,10 @@ controlsToggle.addEventListener('click', () => {
 function loadDataToTable(sourceKey) {
     updateRowPaddingControls();
 
-    let originalData = array_of_stations_by_different_filters[sourceKey];
+    const originalData = array_of_stations_by_different_filters[sourceKey] ?? [];
+    if (stationCount) {
+        stationCount.textContent = `共 ${originalData.length.toLocaleString('zh-CN')} 个站点`;
+    }
     let deepCopyData = JSON.parse(JSON.stringify(originalData));
 
     let whichSource;
@@ -243,10 +286,16 @@ function loadDataToTable(sourceKey) {
         ]);
     } else {
         whichSource = multiAttributeSortSafe(deepCopyData, [
-            { key: 'east_asia', order: 'desc' },
             { key: 'settlement', order: 'desc' },
         ]);
     }
+
+    // Keep the table's sort order within each group, with East Asia first.
+    const isEastAsia = station => station.east_asia === 'Y';
+    whichSource = [
+        ...whichSource.filter(isEastAsia),
+        ...whichSource.filter(station => !isEastAsia(station)),
+    ];
 
     const config = versions[currentVersion];
     const data = replaceAttributeNames(
@@ -273,7 +322,7 @@ function loadDataToTable(sourceKey) {
     }
 
     // Set Date from input
-    dateCell.innerText = dateInput.value;
+    dateCell.innerText = reportDate;
 
     const columns = Object.keys(data[0]);
 
