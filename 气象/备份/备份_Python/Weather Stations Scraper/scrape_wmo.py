@@ -13,7 +13,10 @@ from decimal import Decimal, ROUND_HALF_UP
 import json
 import openpyxl
 import random
-import re
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import requests
+from bs4 import BeautifulSoup
 from DrissionPage import ChromiumPage
 import pandas as pd
 from io import StringIO
@@ -77,11 +80,12 @@ dt = get_utc_datetime_parts()
 target_date =dt['YYYY'] + '-' + dt['MM'] + '-' + dt['DD'] # 当前UTC时区日期
 current_year_str = datetime.now().year # 获取当前年份，后面转换日期可能要用到
 
+_timezone_finder = TimezoneFinder()
+
 # Get time zone
 def get_timezone_offset(lat, lng):
     # Step 1: Find the Timezone Name (e.g., "America/New_York")
-    tf = TimezoneFinder()
-    tz_name = tf.timezone_at(lng=lng, lat=lat)
+    tz_name = _timezone_finder.timezone_at(lng=lng, lat=lat)
     
     if tz_name is None:
         print("Coordinates are likely in the ocean.")
@@ -312,7 +316,132 @@ def get_rp5_hourly_url(str_of_USAF):
         print(f'{str_of_USAF}: Station not found')
 
 # ******** ******** ******** ******** 爬取网页数据 ******** ******** ******** ********
-page = ChromiumPage()
+# ======== 抓取频率与反爬间隔设置 (如遇到网站限制访问，可直接调大这里的秒数) ========
+# 1. Ogimet 访问间隔设置 (使用 HTTP 会话并发抓取)
+OGIMET_MAX_WORKERS = 2                 # Ogimet 最大并发数 (建议 1~3，过大易触发限制)
+OGIMET_REQUEST_INTERVAL_RANGE = (0.6, 1.1)  # 两次 Ogimet 请求之间的最小间隔秒数 (最小, 最大)
+OGIMET_TIMEOUT = 20                    # 单次请求超时时间(秒)
+OGIMET_MAX_RETRIES = 2                 # 触发限流/网络异常时的重试次数
+
+# 2. RP5 (rp5.ru) 访问间隔设置 (沿用原脚本稳定运行一年以上的间隔)
+RP5_STATION_INTERVAL_RANGE = (4, 7)    # 两个 rp5 站点之间的等待间隔秒数 (原脚本为 3~4s + 1~3s)
+# ==============================================================================
+
+_HEADERS = {
+    'User-Agent': (
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) '
+        'Chrome/131.0.0.0 Safari/537.36'
+    ),
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+}
+
+_thread_local = threading.local()
+_ogimet_rate_lock = threading.Lock()
+_ogimet_next_allowed_time = 0.0
+_rp5_page = None
+_rp5_lock = threading.Lock()
+
+
+def _get_http_session():
+    session = getattr(_thread_local, 'session', None)
+    if session is None:
+        session = requests.Session()
+        session.headers.update(_HEADERS)
+        _thread_local.session = session
+    return session
+
+
+def _wait_for_ogimet_slot():
+    """Enforce polite staggered pacing across workers so Ogimet never sees request bursts."""
+    global _ogimet_next_allowed_time
+    with _ogimet_rate_lock:
+        now = time.monotonic()
+        wait_seconds = _ogimet_next_allowed_time - now
+        if wait_seconds > 0:
+            scheduled = _ogimet_next_allowed_time
+        else:
+            scheduled = now
+        _ogimet_next_allowed_time = scheduled + random.uniform(*OGIMET_REQUEST_INTERVAL_RANGE)
+    if wait_seconds > 0:
+        time.sleep(wait_seconds)
+
+
+def _bump_ogimet_cooldown(seconds):
+    global _ogimet_next_allowed_time
+    with _ogimet_rate_lock:
+        target = time.monotonic() + seconds
+        if target > _ogimet_next_allowed_time:
+            _ogimet_next_allowed_time = target
+
+
+def _is_ogimet_blocked_html(html_text):
+    lower = html_text.lower()
+    block_markers = (
+        'too many requests',
+        'quota exceeded',
+        'your query cannot be processed',
+        'access denied',
+    )
+    return any(marker in lower for marker in block_markers)
+
+
+def _fetch_ogimet_html(url):
+    session = _get_http_session()
+    for attempt in range(OGIMET_MAX_RETRIES + 1):
+        _wait_for_ogimet_slot()
+        try:
+            resp = session.get(url, timeout=OGIMET_TIMEOUT)
+            if resp.status_code in (429, 502, 503, 504):
+                backoff = (3 * (attempt + 1)) + random.uniform(0.5, 1.5)
+                _bump_ogimet_cooldown(backoff)
+                if attempt < OGIMET_MAX_RETRIES:
+                    time.sleep(backoff)
+                    continue
+                resp.raise_for_status()
+            resp.raise_for_status()
+            if not resp.encoding or resp.encoding.lower() == 'iso-8859-1':
+                resp.encoding = resp.apparent_encoding or 'utf-8'
+            html_text = resp.text
+            if _is_ogimet_blocked_html(html_text):
+                backoff = (5 * (attempt + 1)) + random.uniform(1.0, 2.0)
+                _bump_ogimet_cooldown(backoff)
+                if attempt < OGIMET_MAX_RETRIES:
+                    time.sleep(backoff)
+                    continue
+                raise RuntimeError('Ogimet returned a rate-limit/block page')
+            return html_text
+        except requests.RequestException:
+            if attempt < OGIMET_MAX_RETRIES:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+
+
+def _extract_ogimet_rows(html_text):
+    soup = BeautifulSoup(html_text, 'lxml')
+    thead = soup.find('thead')
+    if thead is None:
+        soup = BeautifulSoup(html_text, 'html5lib')
+        thead = soup.find('thead')
+    if thead is None:
+        return []
+    return thead.find_all('tr')
+
+
+def _get_rp5_page():
+    global _rp5_page
+    if _rp5_page is not None:
+        try:
+            _ = _rp5_page.url
+            return _rp5_page
+        except Exception:
+            _rp5_page = None
+    _rp5_page = ChromiumPage()
+    return _rp5_page
+
+
 #从ogimet最新逐时页面为【一个】交换站获取数据
 def get_daily_temperature_ogimet(wmo, tz): #中国和蒙古20-20时区是12，不是8！，东西伯利亚很多站是15，哈萨克斯坦统一为12
     min = -999
@@ -328,50 +457,34 @@ def get_daily_temperature_ogimet(wmo, tz): #中国和蒙古20-20时区是12，�
 
     try:
         url = get_ogimet_hourly_url(wmo)
-        page.get(url)
-        rows = page.eles('tag:thead')[0].eles('tag:tr')
+        html_text = _fetch_ogimet_html(url)
+        rows = _extract_ogimet_rows(html_text)
+        if not rows:
+            raise ValueError('No thead rows found')
 
         is_perfect_data_like_china_station = False
         count_3h_valid_value_for_avg = 0
         for row in rows:
-            cols = row.eles('tag:td')
-            if len(cols) >= 7:
-                c1 = cols[0].text.strip()
-                c2 = cols[1].text.strip()
-                c3 = cols[2].text.strip()
-                c6 = cols[6].text.strip() #ogimet网站今天(260218)多加了一列，原来的六七列对应新的七八列
-                c7 = cols[7].text.strip()
-                
-                if check_datetime(c1, c2, target_date, tz)['in24']:
+            cols = row.find_all('td')
+            if len(cols) >= 8:
+                c1 = cols[0].get_text().strip()
+                c2 = cols[1].get_text().strip()
+                c3 = cols[2].get_text().strip()
+                c6 = cols[6].get_text().strip() #ogimet网站今天(260218)多加了一列，原来的六七列对应新的七八列
+                c7 = cols[7].get_text().strip()
+
+                dt_flags = check_datetime(c1, c2, target_date, tz)
+                if dt_flags['in24']:
                     if is_valid_simple_number(c3) and float(c3) > -100 and float(c3) < 60:
-                        temperature_dict['temperature_of_HHmm_arr'].append(safe_convert_to_float(c3))
-                        if check_datetime(c1, c2, target_date, tz)['03']: #均温从23:00开始考虑
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['06']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['09']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['mid']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['15']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['18']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['21']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                        if check_datetime(c1, c2, target_date, tz)['end']:
-                            temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                            count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['in_half_2']:
+                        temp_c3 = safe_convert_to_float(c3)
+                        temperature_dict['temperature_of_HHmm_arr'].append(temp_c3)
+                        for slot in ('03', '06', '09', 'mid', '15', '18', '21', 'end'):
+                            if dt_flags[slot]: #均温从23:00开始考虑
+                                temperature_dict['temperature_of_HHmm_3h_arr'].append(temp_c3)
+                                count_3h_valid_value_for_avg += 1
+                    if dt_flags['in_half_2']:
                         if not is_perfect_data_like_china_station:
-                            if check_datetime(c1, c2, target_date, tz)['end'] and is_valid_simple_number(c6) and is_valid_simple_number(c7):
+                            if dt_flags['end'] and is_valid_simple_number(c6) and is_valid_simple_number(c7):
                                 is_perfect_data_like_china_station = True
                                 max = round(float(c6), 1)
                                 min = round(float(c7), 1)
@@ -424,43 +537,45 @@ def get_table_list_rp5(wmo):
     # print("Prerequisites: pip install DrissionPage pandas lxml html5lib")
     
     try:
-        page = ChromiumPage()
-        page.get(url)
-        # print("Page loaded.")
+        with _rp5_lock:
+            page = _get_rp5_page()
+            page.get(url)
+            # print("Page loaded.")
 
-        # ---------------------------------------------------------
-        # AUTOMATION STEP: Select '7 days' and click 'Select'
-        # ---------------------------------------------------------
-        
-        days_radio = page.ele('css:input[name="pe"][value="7"]')
-        time.sleep(3)
-        if days_radio:
-            days_radio.click(by_js=True)
-            # print("Selected '7 days' range.")
-        else:
-            print("Warning: '7 days' radio button not found.")
-        
-        select_btn = page.ele('.archButton')
-        time.sleep(2)
-        if select_btn:
-            select_btn.click()
-            # print("Clicked 'Select' button. Waiting for data to load...")
-            time.sleep(5) # Wait for table reload
-        else:
-            print("Warning: 'Select' button not found.")
+            # ---------------------------------------------------------
+            # AUTOMATION STEP: Select '7 days' and click 'Select'
+            # ---------------------------------------------------------
+            
+            days_radio = page.ele('css:input[name="pe"][value="7"]')
+            time.sleep(3)
+            if days_radio:
+                days_radio.click(by_js=True)
+                # print("Selected '7 days' range.")
+            else:
+                print("Warning: '7 days' radio button not found.")
+            
+            select_btn = page.ele('.archButton')
+            time.sleep(2)
+            if select_btn:
+                select_btn.click()
+                # print("Clicked 'Select' button. Waiting for data to load...")
+                time.sleep(5) # Wait for table reload
+            else:
+                print("Warning: 'Select' button not found.")
 
-        # ---------------------------------------------------------
-        # PARSING
-        # ---------------------------------------------------------
-        
-        table_ele = page.ele('#archiveTable')
-        if not table_ele:
-            print("Error: Table #archiveTable not found.")
-            return []
+            # ---------------------------------------------------------
+            # PARSING
+            # ---------------------------------------------------------
+            
+            table_ele = page.ele('#archiveTable')
+            if not table_ele:
+                print("Error: Table #archiveTable not found.")
+                return []
+            table_html = table_ele.html
 
         # Read HTML
         # wrap in StringIO to avoid pandas warning
-        dfs = pd.read_html(StringIO(table_ele.html), header=0)
+        dfs = pd.read_html(StringIO(table_html), header=0)
         if not dfs:
             print("No table found.")
             return []
@@ -683,36 +798,18 @@ def get_daily_temperature_rp5(wmo, tz):
             c6 = str(o['Tx']) # max
             c7 = str(o['Tn']) # min
 
-            if check_datetime(c1, c2, target_date, tz)['in24']:
+            dt_flags = check_datetime(c1, c2, target_date, tz)
+            if dt_flags['in24']:
                 if is_valid_simple_number(c3) and float(c3) > -100 and float(c3) < 60:
-                    temperature_dict['temperature_of_HHmm_arr'].append(safe_convert_to_float(c3))
-                    if check_datetime(c1, c2, target_date, tz)['03']: #均温从23:00开始考虑
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['06']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['09']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['mid']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['15']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['18']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['21']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                    if check_datetime(c1, c2, target_date, tz)['end']:
-                        temperature_dict['temperature_of_HHmm_3h_arr'].append(safe_convert_to_float(c3))
-                        count_3h_valid_value_for_avg += 1
-                if check_datetime(c1, c2, target_date, tz)['in_half_2']:
+                    temp_c3 = safe_convert_to_float(c3)
+                    temperature_dict['temperature_of_HHmm_arr'].append(temp_c3)
+                    for slot in ('03', '06', '09', 'mid', '15', '18', '21', 'end'):
+                        if dt_flags[slot]: #均温从23:00开始考虑
+                            temperature_dict['temperature_of_HHmm_3h_arr'].append(temp_c3)
+                            count_3h_valid_value_for_avg += 1
+                if dt_flags['in_half_2']:
                     if not is_perfect_data_like_china_station:
-                        if check_datetime(c1, c2, target_date, tz)['end'] and is_valid_simple_number(c6) and is_valid_simple_number(c7):
+                        if dt_flags['end'] and is_valid_simple_number(c6) and is_valid_simple_number(c7):
                             is_perfect_data_like_china_station = True
                             max = round(float(c6), 1)
                             min = round(float(c7), 1)
@@ -755,63 +852,73 @@ def get_daily_temperature_rp5(wmo, tz):
         # Close the browser
         #driver.quit()
 
-#循环爬取，爬取多个ogimet站点数据
+#循环爬取，爬取多个ogimet/rp5站点数据
 def scrape_by_usaf(usaf_list):
-    results = []
+    empty_row = {'wmo': '', 'min': '', 'max': '', 'avg': ''}
+    results = [None] * len(station_list)
     bad_list = []
+    ogimet_tasks = []
+    rp5_tasks = []
     print(f"Starting scrape maximum reach {len(usaf_list)} URLs...")
 
-    for ele in station_list:
+    for idx, ele in enumerate(station_list):
         if not is_valid_usaf(ele['USAF']):
-            results.append({'wmo': '', 'min': '', 'max': '', 'avg': ''})
-            print(f'{ele['cn_name']}\t不是WMO交换站')
+            results[idx] = dict(empty_row)
+            print(f"{ele['cn_name']}\t不是WMO交换站")
             continue
         elif ele['source'] != 'ogimet' and ele['source'] != 'rp5': # 有站号但是 ogimet 不提供数据(页面无数据)
-            results.append({'wmo': '', 'min': '', 'max': '', 'avg': ''})
-            print(f'{ele['USAF']}\t{ele['cn_name']}\t无数据')
+            results[idx] = dict(empty_row)
+            print(f"{ele['USAF']}\t{ele['cn_name']}\t无数据")
             continue
         elif ele['use'] is None:
-            results.append({'wmo': '', 'min': '', 'max': '', 'avg': ''})
-            print(f'{ele['USAF']}\t{ele['cn_name']}\t被主动排除')
+            results[idx] = dict(empty_row)
+            print(f"{ele['USAF']}\t{ele['cn_name']}\t被主动排除")
             continue
-        """
-        if ele['USAF'] in accessible_list:
-            if not isinstance(ele['USAF'], int):
-                results.append({'wmo': '', 'min': '', 'max': '', 'avg': ''})
-                print(f'{ele['cn_name']}\t不是WMO交换站')
-                continue
-        """
-            
+
+        if ele['source'] == 'ogimet':
+            ogimet_tasks.append((idx, ele))
+        elif ele['source'] == 'rp5':
+            rp5_tasks.append((idx, ele))
+
+    # Fetch Ogimet stations concurrently with polite staggered pacing
+    if ogimet_tasks:
+        total_ogimet = len(ogimet_tasks)
+        completed_ogimet = 0
+        with ThreadPoolExecutor(max_workers=OGIMET_MAX_WORKERS) as executor:
+            future_map = {
+                executor.submit(get_daily_temperature_ogimet, str(ele['USAF']), ele['timezone']): (idx, ele)
+                for idx, ele in ogimet_tasks
+            }
+            for future in as_completed(future_map):
+                idx, ele = future_map[future]
+                completed_ogimet += 1
+                try:
+                    results[idx] = future.result()
+                except Exception as e:
+                    print(f"XX Error scraping {ele['USAF']}: {e}")
+                    results[idx] = dict(empty_row)
+                if completed_ogimet % 10 == 0 or completed_ogimet == total_ogimet:
+                    print(f"[ogimet {completed_ogimet}/{total_ogimet}] done")
+
+    # Fetch rp5 stations sequentially using the shared browser session with friendly delay
+    for pos, (idx, ele) in enumerate(rp5_tasks):
         try:
-            # Call your existing function
-            if ele['source'] == 'ogimet':
-                data = get_daily_temperature_ogimet(str(ele['USAF']), ele['timezone'])
-                sleep_time = random.uniform(1, 3)
-                time.sleep(sleep_time)
-            if ele['source'] == 'rp5':
-                data = get_daily_temperature_rp5(str(ele['USAF']), ele['timezone'])
-                sleep_time = random.uniform(3, 4)
-                time.sleep(sleep_time)
-                
-            # Save the result
-            results.append(data)
-
-            # 单独拎出 -999站点
-            if (data['min'] == -999) or (data['max'] == -999) or (data['avg'] == -999):
-                bad_list.append(data['wmo'])
-            
-            # IMPORTANT: Wait a bit between requests to be polite to the server
-            # Random sleep between 1 and 3 seconds is usually safe
-            sleep_time = random.uniform(1, 3)
-            time.sleep(sleep_time)
-
+            results[idx] = get_daily_temperature_rp5(str(ele['USAF']), ele['timezone'])
         except Exception as e:
-            # If an error occurs, print it but keep going to the next URL
             print(f"XX Error scraping {ele['USAF']}: {e}")
-            results.append({'wmo': '', 'min': '', 'max': '', 'avg': ''}) # Or keep track of failed URLs
+            results[idx] = dict(empty_row)
+        if pos < len(rp5_tasks) - 1:
+            time.sleep(random.uniform(*RP5_STATION_INTERVAL_RANGE))
+
+    for idx, e in enumerate(results):
+        if e is None:
+            results[idx] = dict(empty_row)
+            e = results[idx]
+        if (e['min'] == -999) or (e['max'] == -999) or (e['avg'] == -999):
+            bad_list.append(e['wmo'])
 
     for e in results:
-        print(f'{e['wmo']}\t{e['min']}\t{e['max']}\t{e['avg']}')
+        print(f"{e['wmo']}\t{e['min']}\t{e['max']}\t{e['avg']}")
     dict_results = {e['wmo']: {'min': e['min'], 'max': e['max'], 'avg': e['avg']} for e in results if e['wmo']}
     return {'scrapedArr': dict_results, 'bad_list': bad_list} #返回对象数组，后面写入文件要用到
 
