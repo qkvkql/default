@@ -34,14 +34,50 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // Runs in world:'MAIN' to access window.echarts.  Instead of trying to click
   // the in-canvas toolbox icon, we extract chart data directly via getOption()
   // and return it as TSV text for showTextDataView() to consume.
-  if (request.action === 'triggerDataViewMain' && sender.tab && sender.tab.id) {
+  if (request.action === 'triggerDataViewMain' && sender.tab && sender.tab.id != null) {
     chrome.scripting.executeScript({
       target: { tabId: sender.tab.id, allFrames: true },
       world: 'MAIN',
-      func: () => {
+      func: (selectedLabel) => {
         // ── Find the ECharts instance ─────────────────────────────────────
         let chartInst = null;
-        if (window.echarts) {
+        if (selectedLabel) {
+          // Only use the frame whose search box still shows this station.
+          const search = document.getElementById('search');
+          const info = document.getElementById('station-info-display');
+          if (!search || search.value.trim() !== selectedLabel || !info?.textContent.trim()) {
+            return { ok: false, error: 'Selected station changed' };
+          }
+          const parts = selectedLabel.match(/^([A-Za-z0-9]+)\s*[-－–]\s*(.+)$/);
+          if (!parts) return { ok: false, error: 'Invalid station label' };
+          const stationId = parts[1].toUpperCase();
+          const stationName = parts[2].split(/\s*[-－–]\s*/).pop().toUpperCase();
+          const matching = [];
+          const unnamed = [];
+          if (window.echarts) {
+            for (const div of document.querySelectorAll('div')) {
+              try {
+                const inst = window.echarts.getInstanceByDom(div);
+                if (!inst) continue;
+                const rect = div.getBoundingClientRect();
+                if (!rect.width || !rect.height) continue;
+                const opt = inst.getOption();
+                if (!opt.xAxis?.[0]?.data?.length || (opt.series || []).length < 6) continue;
+                const title = (Array.isArray(opt.title) ? opt.title[0]?.text : opt.title?.text) || '';
+                const upper = String(title).toUpperCase();
+                if (upper.includes(stationId) || (stationName && upper.includes(stationName))) {
+                  matching.push(inst);
+                } else if (!/[A-Za-z]?\d{4,}/.test(upper)) {
+                  unnamed.push(inst);
+                }
+              } catch (_) {}
+            }
+          }
+          if (matching.length === 1) chartInst = matching[0];
+          else if (!matching.length && unnamed.length === 1) chartInst = unnamed[0];
+          if (!chartInst) return { ok: false, error: 'Selected station chart not found' };
+        }
+        if (!chartInst && window.echarts) {
           for (const div of document.querySelectorAll('div')) {
             try {
               const inst = window.echarts.getInstanceByDom(div);
@@ -85,11 +121,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
             lines.push(cols.join('\t'));
           }
-          return { ok: true, method: 'directExtract', data: lines.join('\n'), chartTitle };
+          return {
+            ok: true, method: 'directExtract', data: lines.join('\n'), chartTitle,
+            seriesNames: series.map(s => String(s.name || ''))
+          };
         } catch (e) {
           return { ok: false, error: 'getOption extract failed: ' + e.message };
         }
-      }
+      },
+      args: [request.stationLabel || '']
     }).then((results) => {
       const r = results?.map(item => item.result).find(result => result?.ok);
       sendResponse(r || { ok: false, error: 'No result' });

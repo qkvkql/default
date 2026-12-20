@@ -780,9 +780,21 @@
     "level1": "吉林省"
   },
   {
+    "USAF": "",
+    "cn_name": "临江桦树",
+    "domes_id": "E9328",
+    "level1": "吉林省"
+  },
+  {
     "USAF": "54285",
     "cn_name": "二道",
     "domes_id": "",
+    "level1": "吉林省"
+  },
+  {
+    "USAF": "",
+    "cn_name": "孟家村",
+    "domes_id": "E5323",
     "level1": "吉林省"
   },
   {
@@ -1141,6 +1153,12 @@
   },
   {
     "USAF": "",
+    "cn_name": "蓄集乡政府",
+    "domes_id": "X2024",
+    "level1": "青海"
+  },
+  {
+    "USAF": "",
     "cn_name": "竹节梁",
     "domes_id": "X7049",
     "level1": "青海"
@@ -1237,7 +1255,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "小海坨",
+    "cn_name": "小海坨山",
     "domes_id": "A1490",
     "level1": "北京"
   },

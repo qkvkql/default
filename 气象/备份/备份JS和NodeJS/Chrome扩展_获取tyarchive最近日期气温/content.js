@@ -321,6 +321,40 @@
       border-color: #f87171;
       color: #fecaca;
     }
+    #direct-retrieve-section {
+      margin-top: 9px;
+      border-top: 1px solid #334155;
+      padding-top: 9px;
+    }
+    #direct-retrieve-btn, #direct-copy-btn {
+      width: 100%;
+      border: 1px solid #3b82f6;
+      border-radius: 8px;
+      background: #1d4ed8;
+      color: #fff;
+      font-family: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #direct-retrieve-btn { padding: 11px 10px; font-size: 14px; }
+    #direct-copy-btn { padding: 6px 10px; font-size: 12px; }
+    #direct-retrieve-btn:hover, #direct-copy-btn:hover { background: #2563eb; }
+    #direct-retrieve-btn:disabled { opacity: 0.65; cursor: wait; }
+    #direct-result[hidden] { display: none; }
+    #direct-result { margin-top: 8px; }
+    #direct-result-text {
+      margin: 0 0 6px;
+      padding: 8px;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font: 12px/1.6 monospace;
+      white-space: pre;
+      tab-size: 8;
+      overflow-x: auto;
+      user-select: text;
+    }
     #extrema-toggle-row { margin-top: 7px; }
     #hourly-extrema-toggle {
       width: 100%;
@@ -755,6 +789,13 @@
           <button id="hourly-extrema-toggle" class="active" aria-pressed="true">仅针对特殊站做极值检查</button>
         </div>
       </div>
+      <div id="direct-retrieve-section">
+        <button id="direct-retrieve-btn" type="button" title="获取当前站点数据，均温仅从页内获取">Directly Retrieve</button>
+        <div id="direct-result" hidden>
+          <pre id="direct-result-text" aria-live="polite"></pre>
+          <button id="direct-copy-btn" type="button">Copy result</button>
+        </div>
+      </div>
       <div id="toast"></div>
     </div>
   `;
@@ -771,6 +812,10 @@
   const fetchInternalAvgToggle = shadow.getElementById('fetch-internal-avg-toggle');
   const fetchExternalAvgToggle = shadow.getElementById('fetch-external-avg-toggle');
   const hourlyExtremaToggle = shadow.getElementById('hourly-extrema-toggle');
+  const directRetrieveBtn = shadow.getElementById('direct-retrieve-btn');
+  const directResult = shadow.getElementById('direct-result');
+  const directResultText = shadow.getElementById('direct-result-text');
+  const directCopyBtn = shadow.getElementById('direct-copy-btn');
 
   // ── Average-source toggles: external defaults ON; both may be OFF ──────────
   let fetchInternalAvgEnabled = false;
@@ -824,6 +869,7 @@
   // showTextDataView captures the ID at entry and discards stale results if it changed.
   let operationCounter = 0;
   let activeOpId = 0;   // 0 means no operation in flight
+  let directNativeViewPending = false;
   // Persists retrieved results across renderTable re-renders.
   // Key: `${usaf}|${domesId}`, Value: { clipText, minLabel, maxLabel }
   const resultMap = new Map();
@@ -1234,7 +1280,7 @@
       chrome.runtime.sendMessage({ action: 'triggerDataViewMain' }, (resp) => {
         if (resp && resp.ok && resp.data) {
           console.log('[Tyarchive] Direct data extraction succeeded, feeding to showTextDataView');
-          showTextDataView(resp.data, resp.chartTitle || '', pageDoc);
+          showTextDataView(resp.data, resp.chartTitle || '', pageDoc, resp.seriesNames || []);
         } else {
           console.warn('[Tyarchive] MAIN-world extraction failed:', resp && resp.error);
           // Last resort: try canvas fallback (ZRender / MouseEvent spray)
@@ -1309,6 +1355,9 @@
     const pageDoc = getRealtimeDocument();
     const pageWindow = pageDoc.defaultView || window;
     const observer = new MutationObserver(mutations => {
+      // Direct retrieval reads its own temporary data view without changing a
+      // station-list result or copying the table automatically.
+      if (directNativeViewPending) return;
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
           if (node.nodeType !== 1) continue;
@@ -1418,19 +1467,228 @@
     });
   }
 
+  function cleanTemperatureCell(value) {
+    const text = String(value ?? '').trim();
+    return text === 'NaN' || text === '-' ? '' : text;
+  }
+
+  function findTemperatureRow(rawText, targetMMDD, seriesNames = []) {
+    const parts = targetMMDD.match(/^(\d{2})-(\d{2})$/);
+    if (!parts) return null;
+    const targetDate = `${parts[1]}月${parts[2]}日`;
+    const cols = String(rawText || '').split('\n')
+      .map(line => line.trim().split('\t'))
+      .find(row => row.length >= 7 && row[0].trim().startsWith(targetDate));
+    if (!cols) return null;
+
+    // Use named temperature series when available, with the native table order
+    // as a fallback for data views that do not include series names.
+    const names = seriesNames.map(name => String(name || '').replace(/\s/g, '').replace(/[（(].*$/, ''));
+    const avgIndex = names.findIndex(name => /^(日)?(平均气温|平均温度|均温)$/.test(name));
+    const maxIndex = names.findIndex(name => /^(日)?(最高气温|最高温度|最高温)$/.test(name));
+    const minIndex = names.findIndex(name => /^(日)?(最低气温|最低温度|最低温)$/.test(name));
+    const named = avgIndex >= 0 && maxIndex >= 0 && minIndex >= 0;
+    return {
+      date: cols[0].trim(),
+      avg: cleanTemperatureCell(cols[named ? avgIndex + 1 : 4]),
+      max: cleanTemperatureCell(cols[named ? maxIndex + 1 : 5]),
+      min: cleanTemperatureCell(cols[named ? minIndex + 1 : 6])
+    };
+  }
+
+  async function writeClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {
+      console.warn('[Tyarchive] Clipboard API failed:', error.message);
+    }
+    try {
+      const response = await new Promise((resolve, reject) => {
+        chrome.runtime.sendMessage({ action: 'copyToClipboard', text }, resp => {
+          if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+          resolve(resp);
+        });
+      });
+      if (response?.ok) return true;
+    } catch (error) {
+      console.warn('[Tyarchive] Clipboard relay failed:', error.message);
+    }
+    const textarea = document.createElement('textarea');
+    try {
+      textarea.value = text;
+      textarea.style.cssText = 'position:fixed;top:0;left:0;opacity:0.01;width:1px;height:1px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      return document.execCommand('copy');
+    } catch (error) {
+      console.warn('[Tyarchive] Clipboard fallback failed:', error.message);
+      return false;
+    } finally {
+      textarea.remove();
+    }
+  }
+
+  function getSelectedPageStation() {
+    const pageDoc = getRealtimeDocument();
+    const search = pageDoc.getElementById('search');
+    const info = pageDoc.getElementById('station-info-display');
+    const label = (search?.value || '').trim();
+    const parts = label.match(/^([A-Za-z0-9]+)\s*[-－–]\s*(.+)$/);
+    const metadata = (info?.textContent || '').trim().replace(/\s+/g, ' ');
+    if (!parts || !info || !/经度.*纬度.*海拔/.test(metadata)) return null;
+    const rect = info.getBoundingClientRect();
+    const style = pageDoc.defaultView?.getComputedStyle(info);
+    if (!rect.width || !rect.height || style?.visibility === 'hidden' || style?.display === 'none') return null;
+    return {
+      label, id: parts[1], metadata,
+      isAuto: !!pageDoc.getElementById('toggleStationType')?.classList.contains('active')
+    };
+  }
+
+  function sendExtensionRequest(request) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(request, response => {
+        if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+        resolve(response);
+      });
+    });
+  }
+
+  async function readSelectedNativeDataView(station) {
+    const pageDoc = getRealtimeDocument();
+    const pageWindow = pageDoc.defaultView || window;
+    const isVisible = element => {
+      if (!element) return false;
+      const rect = element.getBoundingClientRect();
+      const style = pageWindow.getComputedStyle(element);
+      return !!rect.width && !!rect.height && style.display !== 'none' && style.visibility !== 'hidden';
+    };
+    const readTable = table => {
+      const rows = Array.from(table.querySelectorAll('tbody tr'));
+      const lines = rows.map(row => Array.from(row.querySelectorAll('td'))
+        .map(cell => (cell.textContent || '').trim()).join('\t'));
+      const headers = Array.from(table.querySelectorAll('thead th'))
+        .map(cell => (cell.textContent || '').trim());
+      return lines.length ? { ok: true, data: lines.join('\n'), seriesNames: headers.slice(1) } : null;
+    };
+    const existing = Array.from(pageDoc.querySelectorAll('table.rt-data-view-table')).find(isVisible);
+    if (existing) return readTable(existing);
+
+    const viewButton = Array.from(pageDoc.querySelectorAll(
+      '[title*="数据视图"], [aria-label*="数据视图"], [data-title*="数据视图"], button, [role="button"]'
+    )).find(element => isVisible(element) && (
+      ['title', 'aria-label', 'data-title'].some(attr => (element.getAttribute(attr) || '').includes('数据视图')) ||
+      (element.textContent || '').trim() === '数据视图'
+    ));
+    if (!viewButton || getSelectedPageStation()?.label !== station.label) return null;
+
+    directNativeViewPending = true;
+    let openedTable = null;
+    try {
+      viewButton.dispatchEvent(new pageWindow.MouseEvent('click', { bubbles: true, cancelable: true }));
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        openedTable = Array.from(pageDoc.querySelectorAll('table.rt-data-view-table')).find(isVisible) || null;
+        if (getSelectedPageStation()?.label !== station.label) return null;
+        if (openedTable) {
+          const data = readTable(openedTable);
+          if (data) return data;
+        }
+      }
+      return null;
+    } finally {
+      // Close only the temporary view opened for this request.
+      try {
+        let container = openedTable?.parentElement;
+        for (let depth = 0; container && container !== pageDoc.body && depth < 7; depth++, container = container.parentElement) {
+          const close = Array.from(container.querySelectorAll('button, [role="button"], div, span'))
+            .find(element => (element.textContent || '').trim() === '关闭' &&
+              (element.matches('button, [role="button"]') || pageWindow.getComputedStyle(element).cursor === 'pointer'));
+          if (close) {
+            close.dispatchEvent(new pageWindow.MouseEvent('click', { bubbles: true, cancelable: true }));
+            break;
+          }
+        }
+      } finally {
+        directNativeViewPending = false;
+      }
+    }
+  }
+
+  directRetrieveBtn.addEventListener('click', async () => {
+    // A typed query or an empty search box is not a selected station.
+    const station = getSelectedPageStation();
+    if (!station) return;
+    if (activeOpId !== 0) {
+      showToast('请等待当前站点数据获取完成后再操作');
+      return;
+    }
+    const targetMMDD = (targetDateInput.value || '').trim();
+    if (!/^\d{2}-\d{2}$/.test(targetMMDD)) {
+      showToast('目标日期格式无效，请使用 MM-DD（如 05-09）');
+      return;
+    }
+    const useInternalAvg = fetchInternalAvgEnabled;
+    const opId = ++operationCounter;
+    activeOpId = opId;
+    directRetrieveBtn.disabled = true;
+    directRetrieveBtn.textContent = 'Retrieving…';
+    directResult.hidden = true;
+    directCopyBtn.textContent = 'Copy result';
+    try {
+      let chart = null;
+      try {
+        chart = await sendExtensionRequest({ action: 'triggerDataViewMain', stationLabel: station.label });
+      } catch (error) {
+        console.warn('[Tyarchive] Direct chart extraction unavailable:', error.message);
+      }
+      if (!chart?.ok || !chart.data) chart = await readSelectedNativeDataView(station);
+      if (!chart?.ok || !chart.data) {
+        showToast('未找到当前选中站点的图表数据');
+        return;
+      }
+      const row = findTemperatureRow(chart.data, targetMMDD, chart.seriesNames || []);
+      if (!row || (!isTemperature(row.min) && !isTemperature(row.max))) {
+        showToast(row ? '该日期无气温数据' : '数据视图中无此日期');
+        return;
+      }
+      // Direct retrieval never requests an external average.
+      const avg = useInternalAvg && isTemperature(row.avg) ? row.avg : '';
+      const current = getSelectedPageStation();
+      if (!current || current.label !== station.label || current.metadata !== station.metadata || current.isAuto !== station.isAuto) {
+        showToast('页面站点已切换，请重新获取', 'warning');
+        return;
+      }
+      const temperatures = [row.min, row.max];
+      if (isTemperature(avg)) temperatures.push(avg);
+      directResultText.textContent = [temperatures.join('\t'), station.label, station.metadata].join('\n');
+      directResult.hidden = false;
+    } catch (error) {
+      console.warn('[Tyarchive] Direct retrieval failed:', error.message);
+      showToast('获取当前站点数据失败');
+    } finally {
+      if (activeOpId === opId) activeOpId = 0;
+      directRetrieveBtn.disabled = false;
+      directRetrieveBtn.textContent = 'Directly Retrieve';
+    }
+  });
+
+  directCopyBtn.addEventListener('click', async () => {
+    const text = directResultText.textContent;
+    if (!text) return;
+    const copied = await writeClipboard(text);
+    directCopyBtn.textContent = copied ? 'Copied' : 'Copy failed';
+    setTimeout(() => { directCopyBtn.textContent = 'Copy result'; }, 1800);
+  });
+
   // ── showTextDataView: extract min/max temp from native ECharts textarea ────────
   // Column layout (0-indexed, tab-separated):
   //   0: date | 1: rainfall | 2: climate avg (1991-2020) | 3: (unused) |
   //   4: daily avg temp | 5: daily max temp | 6: daily min temp | (7+: rest)
   // Target: row whose date column (format: MM月DD日) matches the user-specified MM-DD target.
-  async function showTextDataView(rawText, chartTitle = '', pageDoc = getRealtimeDocument()) {
-    // Helper: treat 'NaN' string as empty
-    const clean = v => {
-      const s = (v || '').trim();
-      if (s === 'NaN' || s === '-') return '';  // NaN = old textarea; '-' = new table missing value
-      return s;
-    };
-    const isValid = v => clean(v) !== '';  // has a real value
+  async function showTextDataView(rawText, chartTitle = '', pageDoc = getRealtimeDocument(), seriesNames = []) {
+    const isValid = value => cleanTemperatureCell(value) !== '';
 
     // ── Capture operation identity before any async work ─────────────────────
     // myOpId is compared at every checkpoint; if activeOpId changed, a newer
@@ -1526,46 +1784,17 @@
       }
     }
 
-    // Read the user-specified target date (MM-DD) and convert to MM月DD日 for matching.
-    // Data rows use the Chinese date format, e.g. "05月09日", at the START of each row.
-    const targetMMDD = (targetDateInput.value || '').trim();  // e.g. "05-09"
-    let targetDateStr = '';  // will be e.g. "05月09日"
-    if (targetMMDD) {
-      const parts = targetMMDD.split('-');
-      if (parts.length === 2) {
-        targetDateStr = `${parts[0]}月${parts[1]}日`;
-      }
-    }
-
-    // Split into lines, discard blanks
-    const lines = rawText.split('\n')
-      .map(l => l.trim())
-      .filter(l => l.length > 0);
-
-    // Find the row whose date column starts with the target MM月DD日 string.
-    // Data rows start with a digit and have >= 7 tab-separated columns.
-    let targetCols = null;
-    for (let i = 0; i < lines.length; i++) {
-      const cols = lines[i].split('\t');
-      if (cols.length >= 7 && /^\d/.test(cols[0].trim())) {
-        const rowDate = cols[0].trim();  // e.g. "05月09日"
-        // Match: the date cell starts with MM月DD日 (date is at the start position)
-        if (targetDateStr && rowDate.startsWith(targetDateStr)) {
-          targetCols = cols;
-          break;
-        }
-      }
-    }
-
-    // Determine whether the target date had valid data
-    const internalAvg = targetCols ? clean(targetCols[4]) : ''; // daily average temp
-    const max = targetCols ? clean(targetCols[5]) : '';  // daily max temp
-    const min = targetCols ? clean(targetCols[6]) : '';  // daily min temp
-    const dateFound = !!targetCols;
+    const targetMMDD = (targetDateInput.value || '').trim();
+    const targetDateStr = /^\d{2}-\d{2}$/.test(targetMMDD) ? targetMMDD.replace('-', '月') + '日' : '';
+    const targetRow = findTemperatureRow(rawText, targetMMDD, seriesNames);
+    const internalAvg = targetRow?.avg || '';
+    const max = targetRow?.max || '';
+    const min = targetRow?.min || '';
+    const dateFound = !!targetRow;
     const hasData = isValid(max) || isValid(min);
     const noData = !dateFound || !hasData;  // target date missing or both NaN
 
-    const date = targetCols ? targetCols[0].trim() : (targetDateStr || targetMMDD);
+    const date = targetRow?.date || targetDateStr || targetMMDD;
     let clipText = `${min}\t${max}`;
 
     console.log(`[Tyarchive] Target: ${targetMMDD} (→ ${targetDateStr}) | dateFound=${dateFound} | min=${min || 'NaN'} max=${max || 'NaN'}`);
@@ -1674,61 +1903,6 @@
       (useInternalAvg || (isBasicStation && useExternalAvg));
     clipText = fetchedAvg ? `${min}\t${max}\t${avg}` : `${min}\t${max}`;
     console.log(`[Tyarchive] Copying to clipboard: "${clipText}"`);
-
-    // ── Robust clipboard write ─────────────────────────────────────────────────
-    // This runs from a MutationObserver callback — no live user-gesture context.
-    // navigator.clipboard requires either a fresh gesture OR the clipboardWrite
-    // permission (now granted in manifest).  We try three methods in sequence
-    // so at least one always succeeds.
-    const writeClipboard = async (text) => {
-      // Method 1: navigator.clipboard (works with clipboardWrite permission)
-      try {
-        await navigator.clipboard.writeText(text);
-        console.log('[Tyarchive] Clipboard written via navigator.clipboard');
-        return true;
-      } catch (e1) {
-        console.warn('[Tyarchive] navigator.clipboard failed:', e1.message);
-      }
-
-      // Method 2: relay through background → chrome.scripting.executeScript
-      // This runs in the page context and is always allowed for extensions.
-      try {
-        await new Promise((resolve, reject) => {
-          chrome.runtime.sendMessage(
-            { action: 'copyToClipboard', text },
-            (resp) => {
-              if (chrome.runtime.lastError) return reject(chrome.runtime.lastError);
-              resp && resp.ok ? resolve() : reject(new Error('bg copy failed'));
-            }
-          );
-        });
-        console.log('[Tyarchive] Clipboard written via background relay');
-        return true;
-      } catch (e2) {
-        console.warn('[Tyarchive] Background relay failed:', e2.message);
-      }
-
-      // Method 3: execCommand fallback (legacy, may fail without gesture)
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0.01;width:1px;height:1px';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        const ok = document.execCommand('copy');
-        ta.remove();
-        if (ok) {
-          console.log('[Tyarchive] Clipboard written via execCommand');
-          return true;
-        }
-      } catch (e3) {
-        console.warn('[Tyarchive] execCommand failed:', e3.message);
-      }
-
-      console.error('[Tyarchive] All clipboard methods failed!');
-      return false;
-    };
 
     const copied = await writeClipboard(clipText);
     if (copied) {
