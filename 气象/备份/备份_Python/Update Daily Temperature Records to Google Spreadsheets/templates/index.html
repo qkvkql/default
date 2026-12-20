@@ -147,6 +147,18 @@
           </label>
         </div>
 
+        <div class="metadata-criteria" aria-labelledby="metadata-criteria-label">
+          <div class="metadata-criteria-heading">
+            <div>
+              <span id="metadata-criteria-label" class="field-label">Station metadata criteria</span>
+              <p class="micro">Add columns from the shared station workbook. Every keyword must match the same station.</p>
+            </div>
+            <button type="button" id="metadata-add" class="button secondary" aria-label="Add station metadata criterion">+ Add criterion</button>
+          </div>
+          <div id="metadata-criteria-list" class="metadata-criteria-list"></div>
+          <p id="metadata-criteria-error" class="notice error" role="alert" hidden></p>
+        </div>
+
         <div class="actions">
           <button type="submit" id="query-submit" class="button primary">Filter records</button>
           <button type="button" id="query-copy" class="button secondary" title="Copy current result table as TSV (including headers)" disabled>Copy</button>
@@ -382,6 +394,9 @@
       const keywordInput = document.getElementById('query-keyword');
       const startInput = document.getElementById('query-start-date');
       const endInput = document.getElementById('query-end-date');
+      const metadataAdd = document.getElementById('metadata-add');
+      const metadataList = document.getElementById('metadata-criteria-list');
+      const metadataError = document.getElementById('metadata-criteria-error');
       const submitBtn = document.getElementById('query-submit');
       const copyBtn = document.getElementById('query-copy');
       const resetBtn = document.getElementById('query-reset');
@@ -398,6 +413,75 @@
 
       let currentRecords = [];
       let sortState = { col: null, dir: 'asc' };
+      let metadataColumns = null;
+      let criteriaGeneration = 0;
+
+      const addMetadataCriterion = () => {
+        const row = document.createElement('div');
+        row.className = 'metadata-criterion';
+        const columnLabel = document.createElement('label');
+        columnLabel.className = 'query-field';
+        const columnTitle = document.createElement('span');
+        columnTitle.textContent = 'Metadata column';
+        const select = document.createElement('select');
+        select.required = true;
+        select.className = 'metadata-column';
+        select.add(new Option('Choose a column', ''));
+        metadataColumns.forEach((column) => select.add(new Option(column, column)));
+        columnLabel.append(columnTitle, select);
+
+        const keywordLabel = document.createElement('label');
+        keywordLabel.className = 'query-field';
+        const keywordTitle = document.createElement('span');
+        keywordTitle.textContent = 'Keyword';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.required = true;
+        input.autocomplete = 'off';
+        input.className = 'metadata-keyword';
+        input.placeholder = 'Enter keyword';
+        keywordLabel.append(keywordTitle, input);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'button secondary';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', () => row.remove());
+        row.append(columnLabel, keywordLabel, remove);
+        metadataList.appendChild(row);
+        select.focus();
+      };
+
+      metadataAdd.addEventListener('click', async () => {
+        const generation = criteriaGeneration;
+        metadataError.hidden = true;
+        metadataAdd.disabled = true;
+        submitBtn.disabled = true;
+        try {
+          if (!metadataColumns) {
+            const response = await fetch('{{ url_for("metadata_columns") }}');
+            const data = await response.json();
+            if (!response.ok || !data.ok || !Array.isArray(data.columns)) {
+              throw new Error(data.error || 'Could not load station metadata columns.');
+            }
+            metadataColumns = data.columns;
+          }
+          if (generation === criteriaGeneration) addMetadataCriterion();
+        } catch (err) {
+          if (generation === criteriaGeneration) {
+            metadataError.textContent = err.message || 'Could not load station metadata columns.';
+            metadataError.hidden = false;
+          }
+        } finally {
+          metadataAdd.disabled = false;
+          submitBtn.disabled = false;
+        }
+      });
+
+      const getMetadataCriteria = () => Array.from(metadataList.querySelectorAll('.metadata-criterion')).map((row) => ({
+        column: row.querySelector('.metadata-column').value,
+        keyword: row.querySelector('.metadata-keyword').value.trim(),
+      }));
 
       const getFilterBy = () => {
         const checked = form.querySelector('input[name="filter_by"]:checked');
@@ -667,9 +751,12 @@
       }
 
       resetBtn.addEventListener('click', () => {
+        criteriaGeneration += 1;
         keywordInput.value = '';
         startInput.value = '';
         endInput.value = '';
+        metadataList.replaceChildren();
+        metadataError.hidden = true;
         currentRecords = [];
         sortState = { col: null, dir: 'asc' };
         errorBox.hidden = true;
@@ -686,6 +773,7 @@
         event.preventDefault();
         errorBox.hidden = true;
         submitBtn.disabled = true;
+        metadataAdd.disabled = true;
         submitBtn.textContent = 'Loading...';
 
         try {
@@ -697,6 +785,7 @@
               keyword: keywordInput.value.trim(),
               start_date: startInput.value.trim(),
               end_date: endInput.value.trim(),
+              metadata_criteria: getMetadataCriteria(),
             }),
           });
           const data = await response.json();
@@ -713,6 +802,7 @@
           if (copyBtn) copyBtn.disabled = true;
         } finally {
           submitBtn.disabled = false;
+          metadataAdd.disabled = false;
           submitBtn.textContent = 'Filter records';
         }
       });

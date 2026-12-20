@@ -107,6 +107,78 @@ def parse_iso_date(raw_value: Any, message: str) -> str:
     return value
 
 
+def metadata_text(value: Any) -> str:
+    """Render workbook values consistently for keyword matching."""
+    if value is None:
+        return ""
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def read_station_metadata(criteria: list[dict[str, str]] | None = None) -> tuple[list[str], set[str]]:
+    """Read the station sheet's columns and, when requested, matching station IDs."""
+    path = Path(load_settings()["excel_path"]).expanduser()
+    if not path.is_file():
+        raise ImportProblem(f"Station workbook not found: {path}")
+    try:
+        workbook = load_workbook(path, read_only=True, data_only=True)
+    except Exception as exc:
+        raise ImportProblem(f"Could not open the station workbook: {exc}") from exc
+
+    try:
+        sheet = None
+        headers = ()
+        for candidate in workbook.worksheets:
+            row = next(candidate.iter_rows(min_row=1, max_row=1, values_only=True), ())
+            names = {metadata_text(value).casefold() for value in row}
+            if {"id", "cn_name"}.issubset(names):
+                if sheet is None or candidate.title == "站点信息和记录":
+                    sheet, headers = candidate, row
+                if candidate.title == "站点信息和记录":
+                    break
+        if sheet is None:
+            raise ImportProblem("Could not find a station worksheet with id and cn_name headers in row 1.")
+
+        positions: dict[str, int] = {}
+        columns: list[str] = []
+        for index, value in enumerate(headers):
+            name = metadata_text(value)
+            if not name:
+                continue
+            key = name.casefold()
+            if key in positions:
+                raise ImportProblem(f"Duplicate station metadata column: {name}")
+            positions[key] = index
+            columns.append(name)
+
+        if not criteria:
+            return columns, set()
+
+        checks = []
+        for criterion in criteria:
+            column = criterion["column"].casefold()
+            if column not in positions:
+                raise ImportProblem(f"Unknown station metadata column: {criterion['column']}. Reload the page to refresh the columns.")
+            checks.append((positions[column], criterion["keyword"].casefold()))
+
+        id_index = positions["id"]
+        max_index = max(id_index, *(index for index, _ in checks))
+        station_ids: set[str] = set()
+        for row in sheet.iter_rows(min_row=2, max_col=max_index + 1, values_only=True):
+            if all(keyword in metadata_text(row[index]).casefold() for index, keyword in checks):
+                station_id = metadata_text(row[id_index])
+                if station_id:
+                    station_ids.add(station_id)
+        return columns, station_ids
+    finally:
+        workbook.close()
+
+
 def read_temperature_records(selected_date: str) -> dict[str, Any]:
     selected_date = parse_iso_date(selected_date, "Enter the date in YYYY-MM-DD format.")
 
@@ -271,13 +343,13 @@ def connect():
         result = call_apps_script({"action": "ping"})
         spreadsheet_name = result.get("spreadsheetName", "Google Spreadsheet")
         supported = result.get("supportedActions")
-        required_actions = ("scanNameConflicts", "unifyNames", "upsertSort", "sortSpreadsheet")
+        required_actions = ("scanNameConflicts", "unifyNames", "upsertSort", "sortSpreadsheet", "queryByStationIds")
         if isinstance(supported, list) and all(action in supported for action in required_actions):
             flash(f"Connected successfully to {spreadsheet_name} (latest Apps Script actions active).", "success")
         else:
             flash(
                 f"Connected to {spreadsheet_name}, but this /exec URL is still running an older Apps Script version "
-                f"missing some latest features (name unification / auto-sorting). Save Code.gs, choose Deploy > "
+                f"missing some latest features (name unification, auto-sorting, or station metadata search). Save Code.gs, choose Deploy > "
                 f"Manage deployments > Edit > Version: New version > Deploy (or update the /exec URL here if you created a new deployment).",
                 "error",
             )
@@ -319,6 +391,15 @@ def update_spreadsheet():
     return redirect(url_for("index", date=selected_date))
 
 
+@app.get("/metadata-columns")
+def metadata_columns():
+    try:
+        columns, _ = read_station_metadata()
+        return jsonify({"ok": True, "columns": columns})
+    except ImportProblem as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
 @app.post("/query")
 def query_spreadsheet():
     payload = request.get_json(silent=True)
@@ -331,24 +412,43 @@ def query_spreadsheet():
     raw_end = str(payload.get("end_date", "")).strip()
 
     try:
+        raw_criteria = payload.get("metadata_criteria", [])
+        if not isinstance(raw_criteria, list):
+            raise ImportProblem("Station metadata criteria must be a list.")
+        criteria = []
+        for item in raw_criteria:
+            if not isinstance(item, dict):
+                raise ImportProblem("Each station metadata criterion needs a column and keyword.")
+            column = str(item.get("column") or "").strip()
+            value = str(item.get("keyword") or "").strip()
+            if not column or not value:
+                raise ImportProblem("Select a column and enter a keyword for each station metadata criterion.")
+            criteria.append({"column": column, "keyword": value})
         if filter_by not in ("id", "cn_name"):
             raise ImportProblem("Choose either id or cn_name as the filter field.")
         start_date = parse_iso_date(raw_start, "Start date must be in YYYY-MM-DD format.") if raw_start else ""
         end_date = parse_iso_date(raw_end, "End date must be in YYYY-MM-DD format.") if raw_end else ""
         if start_date and end_date and start_date > end_date:
             raise ImportProblem("Start date cannot be after end date.")
-        if not keyword and not start_date and not end_date:
+        if not keyword and not start_date and not end_date and not criteria:
             raise ImportProblem("Enter a keyword or select at least one date.")
 
-        result = call_apps_script(
-            {
-                "action": "query",
-                "filterBy": filter_by,
-                "keyword": keyword,
-                "startDate": start_date,
-                "endDate": end_date,
-            }
-        )
+        query = {
+            "action": "query",
+            "filterBy": filter_by,
+            "keyword": keyword,
+            "startDate": start_date,
+            "endDate": end_date,
+        }
+        if criteria:
+            _, station_ids = read_station_metadata(criteria)
+            if not station_ids:
+                return jsonify({"ok": True, "records": [], "total": 0, "spreadsheetName": ""})
+            query["action"] = "queryByStationIds"
+            query["stationIds"] = sorted(station_ids)
+            result = call_apps_script_with_upgrade_hint(query)
+        else:
+            result = call_apps_script(query)
         if "rows" in result:
             columns = result.get("columns") or ["id", "cn_name", "date", "min", "max", "avg", "data_note"]
             records = [

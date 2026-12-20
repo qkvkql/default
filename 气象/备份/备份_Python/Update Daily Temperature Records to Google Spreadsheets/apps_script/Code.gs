@@ -30,7 +30,7 @@ function doPost(e) {
         spreadsheetId: spreadsheet.getId(),
         spreadsheetName: spreadsheet.getName(),
         sheetsApiEnabled: hasSheetsApi(),
-        supportedActions: ["ping", "upsert", "upsertSort", "sortSpreadsheet", "query", "scanNameConflicts", "unifyNames"]
+        supportedActions: ["ping", "upsert", "upsertSort", "sortSpreadsheet", "query", "queryByStationIds", "scanNameConflicts", "unifyNames"]
       });
     }
     if (payload.action === "upsert") {
@@ -39,7 +39,7 @@ function doPost(e) {
     if (payload.action === "sortSpreadsheet") {
       return jsonResponse(sortSpreadsheetAction(sheet, spreadsheet));
     }
-    if (payload.action === "query") {
+    if (payload.action === "query" || payload.action === "queryByStationIds") {
       return jsonResponse(queryRecords(sheet, spreadsheet, payload));
     }
     if (payload.action === "scanNameConflicts") {
@@ -558,6 +558,14 @@ function formatCellValue(value) {
 }
 
 function queryRecords(sheet, spreadsheet, payload) {
+  let stationIds = null;
+  if (payload.action === "queryByStationIds") {
+    if (!Array.isArray(payload.stationIds) || !payload.stationIds.length) {
+      throw new Error("Provide at least one station ID.");
+    }
+    stationIds = new Set(payload.stationIds.map(function (id) { return String(id).trim(); }));
+    if (stationIds.has("")) throw new Error("Station IDs cannot be blank.");
+  }
   const filterBy = String((payload && payload.filterBy) || "").trim();
   if (filterBy !== "id" && filterBy !== "cn_name") {
     throw new Error("Filter type must be id or cn_name.");
@@ -576,7 +584,7 @@ function queryRecords(sheet, spreadsheet, payload) {
   if (startDate && endDate && startDate > endDate) {
     throw new Error("Start date cannot be after end date.");
   }
-  if (!keyword && !startDate && !endDate) {
+  if (!keyword && !startDate && !endDate && !stationIds) {
     throw new Error("Enter a keyword or select at least one date.");
   }
 
@@ -601,7 +609,11 @@ function queryRecords(sheet, spreadsheet, payload) {
     startDate && endDate && (isoToSerial(endDate) - isoToSerial(startDate) <= 3)
   );
 
-  if (!keyword) {
+  if (stationIds) {
+    candidateRowNumbers = scanStationMatchingRows(
+      sheet, spreadsheetId, sheetTitle, lastRow, stationIds, filterBy, keywordLower, startDate, endDate, tz
+    );
+  } else if (!keyword) {
     candidateRowNumbers = scanDateMatchingRows(sheet, spreadsheetId, sheetTitle, lastRow, startDate, endDate, tz);
   } else if (filterBy === "cn_name" && narrowDateRange) {
     candidateRowNumbers = scanDateMatchingRows(sheet, spreadsheetId, sheetTitle, lastRow, startDate, endDate, tz);
@@ -648,6 +660,7 @@ function queryRecords(sheet, spreadsheet, payload) {
     const rowId = row[0] === null || row[0] === undefined ? "" : String(row[0]).trim();
     const rowCnName = row[1] === null || row[1] === undefined ? "" : String(row[1]).trim();
     const rowDate = normalizeDate(row[2], tz);
+    if (stationIds && !stationIds.has(rowId)) return;
     if (!rowId && !rowCnName && !rowDate) {
       return;
     }
@@ -683,6 +696,36 @@ function queryRecords(sheet, spreadsheet, payload) {
     rows: matchedRows,
     total: matchedRows.length
   };
+}
+
+function scanStationMatchingRows(sheet, spreadsheetId, sheetTitle, lastRow, stationIds, filterBy, keywordLower, startDate, endDate, tz) {
+  const useSheetsApi = hasSheetsApi();
+  const quotedTitle = quoteSheetName(sheetTitle);
+  const matched = [];
+  for (let startRow = 2; startRow <= lastRow; startRow += COLUMN_CHUNK_SIZE) {
+    const endRow = Math.min(lastRow, startRow + COLUMN_CHUNK_SIZE - 1);
+    const values = useSheetsApi
+      ? ((Sheets.Spreadsheets.Values.get(spreadsheetId, quotedTitle + "!A" + startRow + ":C" + endRow, {
+          valueRenderOption: "UNFORMATTED_VALUE",
+          dateTimeRenderOption: "SERIAL_NUMBER"
+        }).values) || [])
+      : sheet.getRange(startRow, 1, endRow - startRow + 1, 3).getValues();
+    for (let i = 0; i < values.length; i++) {
+      const row = values[i] || [];
+      const id = row[0] === null || row[0] === undefined ? "" : String(row[0]).trim();
+      if (!stationIds.has(id)) continue;
+      if (keywordLower) {
+        const text = filterBy === "id" ? id : String(row[1] == null ? "" : row[1]).trim();
+        if (filterBy === "id" ? text.toLowerCase() !== keywordLower : text.toLowerCase().indexOf(keywordLower) === -1) continue;
+      }
+      if (startDate || endDate) {
+        const rowDate = normalizeDate(row[2], tz);
+        if (!rowDate || (startDate && rowDate < startDate) || (endDate && rowDate > endDate)) continue;
+      }
+      matched.push(startRow + i);
+    }
+  }
+  return matched;
 }
 
 function scanDateMatchingRows(sheet, spreadsheetId, sheetTitle, lastRow, startDate, endDate, tz) {
