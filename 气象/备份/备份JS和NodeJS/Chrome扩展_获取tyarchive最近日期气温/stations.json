@@ -43,7 +43,7 @@
   },
   {
     "USAF": "50136",
-    "cn_name": "西林吉镇",
+    "cn_name": "漠河西林吉",
     "domes_id": "",
     "level1": "黑龙江"
   },
@@ -115,7 +115,7 @@
   },
   {
     "USAF": "51076",
-    "cn_name": "阿勒泰",
+    "cn_name": "阿勒泰雪都机场",
     "domes_id": "",
     "level1": "新疆"
   },
@@ -145,7 +145,7 @@
   },
   {
     "USAF": "54511",
-    "cn_name": "北京",
+    "cn_name": "北京南郊",
     "domes_id": "",
     "level1": "北京市"
   },
@@ -181,7 +181,7 @@
   },
   {
     "USAF": "57131",
-    "cn_name": "西安",
+    "cn_name": "西安泾河",
     "domes_id": "",
     "level1": "陕西"
   },
@@ -277,7 +277,7 @@
   },
   {
     "USAF": "57516",
-    "cn_name": "重庆",
+    "cn_name": "重庆沙坪坝",
     "domes_id": "",
     "level1": "重庆市"
   },
@@ -289,7 +289,7 @@
   },
   {
     "USAF": "56187",
-    "cn_name": "成都",
+    "cn_name": "成都温江",
     "domes_id": "",
     "level1": "四川"
   },
@@ -322,12 +322,6 @@
     "cn_name": "衡东",
     "domes_id": "",
     "level1": "湖南"
-  },
-  {
-    "USAF": "53487",
-    "cn_name": "大同",
-    "domes_id": "",
-    "level1": "山西"
   },
   {
     "USAF": "51186",
@@ -367,13 +361,13 @@
   },
   {
     "USAF": "54527",
-    "cn_name": "天津",
+    "cn_name": "天津西青",
     "domes_id": "",
     "level1": "天津市"
   },
   {
     "USAF": "58367",
-    "cn_name": "上海",
+    "cn_name": "上海徐家汇",
     "domes_id": "",
     "level1": "上海市"
   },
@@ -382,6 +376,18 @@
     "cn_name": "兰州",
     "domes_id": "",
     "level1": "甘肃"
+  },
+  {
+    "USAF": "",
+    "cn_name": "双湖",
+    "domes_id": "55178",
+    "level1": "西藏"
+  },
+  {
+    "USAF": "53487",
+    "cn_name": "大同",
+    "domes_id": "",
+    "level1": "山西"
   },
   {
     "USAF": "54273",
@@ -433,13 +439,13 @@
   },
   {
     "USAF": "",
-    "cn_name": "武汉",
+    "cn_name": "武汉江滩",
     "domes_id": "Q1000",
     "level1": "湖北"
   },
   {
     "USAF": "57494",
-    "cn_name": "武汉",
+    "cn_name": "武汉农场",
     "domes_id": "",
     "level1": "湖北"
   },
@@ -481,6 +487,12 @@
   },
   {
     "USAF": "",
+    "cn_name": "德荣玛乡",
+    "domes_id": "S1196",
+    "level1": "四川"
+  },
+  {
+    "USAF": "",
     "cn_name": "巴音郭楞乡",
     "domes_id": "Y5808",
     "level1": "新疆"
@@ -517,12 +529,6 @@
   },
   {
     "USAF": "",
-    "cn_name": "德荣玛乡",
-    "domes_id": "S1196",
-    "level1": "四川"
-  },
-  {
-    "USAF": "",
     "cn_name": "杀虎口",
     "domes_id": "B5254",
     "level1": "山西"
@@ -540,9 +546,27 @@
     "level1": "山西"
   },
   {
+    "USAF": "53588",
+    "cn_name": "五台山(木鱼山)",
+    "domes_id": "",
+    "level1": "山西"
+  },
+  {
     "USAF": "",
     "cn_name": "特泥河试验站",
     "domes_id": "C0111",
+    "level1": "内蒙古"
+  },
+  {
+    "USAF": "",
+    "cn_name": "乌玛(零公里)",
+    "domes_id": "C0197",
+    "level1": "内蒙古"
+  },
+  {
+    "USAF": "",
+    "cn_name": "蒙兀室韦",
+    "domes_id": "C0083",
     "level1": "内蒙古"
   },
   {
@@ -589,6 +613,12 @@
   },
   {
     "USAF": "",
+    "cn_name": "海子口村",
+    "domes_id": "Y6827",
+    "level1": "新疆"
+  },
+  {
+    "USAF": "",
     "cn_name": "一八一吊桥",
     "domes_id": "Y6832",
     "level1": "新疆"
@@ -612,6 +642,18 @@
     "level1": "海南"
   },
   {
+    "USAF": "57036",
+    "cn_name": "西安(老站)",
+    "domes_id": "",
+    "level1": "陕西"
+  },
+  {
+    "USAF": "56294",
+    "cn_name": "成都(老站)",
+    "domes_id": "",
+    "level1": "四川"
+  },
+  {
     "USAF": "50344",
     "cn_name": "白山景区(上)",
     "domes_id": "",
@@ -631,7 +673,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "(松岭)古源",
+    "cn_name": "古源",
     "domes_id": "H2516",
     "level1": "黑龙江"
   },
@@ -685,7 +727,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "(嫩江)尖山农场",
+    "cn_name": "尖山农场",
     "domes_id": "",
     "level1": "黑龙江"
   },
@@ -727,8 +769,14 @@
   },
   {
     "USAF": "",
-    "cn_name": "(靖宇)板石林场",
+    "cn_name": "板石林场",
     "domes_id": "E9490",
+    "level1": "吉林省"
+  },
+  {
+    "USAF": "",
+    "cn_name": "横山保护站",
+    "domes_id": "E9107",
     "level1": "吉林省"
   },
   {
@@ -763,8 +811,8 @@
   },
   {
     "USAF": "",
-    "cn_name": "蒙兀室韦",
-    "domes_id": "C0083",
+    "cn_name": "鄂温克民族苏木",
+    "domes_id": "C0098",
     "level1": "内蒙古"
   },
   {
@@ -781,8 +829,8 @@
   },
   {
     "USAF": "",
-    "cn_name": "乌玛(零公里)",
-    "domes_id": "C0197",
+    "cn_name": "恩和俄罗斯民族乡",
+    "domes_id": "C0082",
     "level1": "内蒙古"
   },
   {
@@ -805,25 +853,25 @@
   },
   {
     "USAF": "",
-    "cn_name": "(苏沁)团结队",
+    "cn_name": "团结队",
     "domes_id": "C0322",
     "level1": "内蒙古"
   },
   {
     "USAF": "",
-    "cn_name": "(苏沁)机耕队",
+    "cn_name": "机耕队",
     "domes_id": "C0118",
     "level1": "内蒙古"
   },
   {
     "USAF": "",
-    "cn_name": "(三河)回族乡",
+    "cn_name": "回族乡",
     "domes_id": "C0113",
     "level1": "内蒙古"
   },
   {
     "USAF": "",
-    "cn_name": "(三河)马场五队",
+    "cn_name": "马场五队",
     "domes_id": "",
     "level1": "内蒙古"
   },
@@ -841,7 +889,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "(苏沁)建设队",
+    "cn_name": "建设队",
     "domes_id": "C0291",
     "level1": "内蒙古"
   },
@@ -859,7 +907,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "(苏沁)红旗队",
+    "cn_name": "红旗队",
     "domes_id": "C0117",
     "level1": "内蒙古"
   },
@@ -1093,8 +1141,14 @@
   },
   {
     "USAF": "",
-    "cn_name": "珍秦永郎达",
+    "cn_name": "竹节梁",
     "domes_id": "X7049",
+    "level1": "青海"
+  },
+  {
+    "USAF": "",
+    "cn_name": "布罗村",
+    "domes_id": "X7106",
     "level1": "青海"
   },
   {
@@ -1111,8 +1165,62 @@
   },
   {
     "USAF": "",
-    "cn_name": "(右玉)吴家窑",
+    "cn_name": "东坡村",
+    "domes_id": "",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "赵顺",
+    "domes_id": "BB886",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "账房梁",
+    "domes_id": "B3268",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "前大脑袋",
+    "domes_id": "BB112",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "御道口",
+    "domes_id": "B3542",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "吴家窑",
     "domes_id": "B5276",
+    "level1": "山西"
+  },
+  {
+    "USAF": "",
+    "cn_name": "苍头河",
+    "domes_id": "B5264",
+    "level1": "山西"
+  },
+  {
+    "USAF": "",
+    "cn_name": "杨千河",
+    "domes_id": "B5248",
+    "level1": "山西"
+  },
+  {
+    "USAF": "",
+    "cn_name": "朔城利民",
+    "domes_id": "B5302",
+    "level1": "山西"
+  },
+  {
+    "USAF": "",
+    "cn_name": "神池八角",
+    "domes_id": "B5539",
     "level1": "山西"
   },
   {
@@ -1141,7 +1249,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "(革吉)亚热却藏",
+    "cn_name": "亚热却藏",
     "domes_id": "U7073",
     "level1": "西藏"
   },
@@ -1153,19 +1261,19 @@
   },
   {
     "USAF": "",
-    "cn_name": "(普兰)马攸木",
+    "cn_name": "马攸木",
     "domes_id": "U7801",
     "level1": "西藏"
   },
   {
     "USAF": "",
-    "cn_name": "(普兰)马攸",
+    "cn_name": "马攸",
     "domes_id": "U7014",
     "level1": "西藏"
   },
   {
     "USAF": "",
-    "cn_name": "(普兰)马泉河源头",
+    "cn_name": "马泉河源头",
     "domes_id": "U7078",
     "level1": "西藏"
   },
@@ -1183,7 +1291,7 @@
   },
   {
     "USAF": "",
-    "cn_name": "古姆",
+    "cn_name": "改则古姆",
     "domes_id": "U7007",
     "level1": "西藏"
   },
@@ -1203,6 +1311,12 @@
     "USAF": "",
     "cn_name": "休布嘎布",
     "domes_id": "U2189",
+    "level1": "西藏"
+  },
+  {
+    "USAF": "",
+    "cn_name": "麦地卡",
+    "domes_id": "U6122",
     "level1": "西藏"
   },
   {
@@ -1260,9 +1374,27 @@
     "level1": "新疆"
   },
   {
+    "USAF": "",
+    "cn_name": "可可托海景区",
+    "domes_id": "51084",
+    "level1": "新疆"
+  },
+  {
+    "USAF": "",
+    "cn_name": "富蕴初代站址",
+    "domes_id": "",
+    "level1": "新疆"
+  },
+  {
     "USAF": "51058",
     "cn_name": "阿克达拉",
     "domes_id": "",
+    "level1": "新疆"
+  },
+  {
+    "USAF": "",
+    "cn_name": "北屯",
+    "domes_id": "Y4180",
     "level1": "新疆"
   },
   {
@@ -1281,6 +1413,18 @@
     "USAF": "",
     "cn_name": "德尔比勒金牧场",
     "domes_id": "Y5826",
+    "level1": "新疆"
+  },
+  {
+    "USAF": "",
+    "cn_name": "康埠神泉",
+    "domes_id": "Y8408",
+    "level1": "新疆"
+  },
+  {
+    "USAF": "",
+    "cn_name": "巴音布鲁克三岔口",
+    "domes_id": "Y8361",
     "level1": "新疆"
   },
   {

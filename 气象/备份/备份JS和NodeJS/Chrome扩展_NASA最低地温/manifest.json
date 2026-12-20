@@ -3,6 +3,14 @@
   "name": "NASA Worldview Brightness Temperature Celsius",
   "version": "1.0.0",
   "description": "Shows the open Brightness Temperature layer minimum value in Celsius in the NASA Worldview title.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "nasa-worldview-brightness-temperature@example.org",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
   "content_scripts": [
     {
       "matches": ["https://worldview.earthdata.nasa.gov/*"],
