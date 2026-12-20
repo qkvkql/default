@@ -5,6 +5,7 @@ import sys
 import json
 import re
 from datetime import datetime, timezone
+from project_config import load_project_config
 from flask import Flask, render_template, Response, request, send_from_directory, jsonify
 
 # Set static_folder to current directory to allow accessing existing css/js files easily
@@ -17,8 +18,7 @@ def get_console_stations():
     """Return stations with an RP5 location for the single-station console tool."""
     import openpyxl
 
-    with open('config.json', 'r', encoding='utf-8') as config_file:
-        config = json.load(config_file)
+    config = load_project_config()
     workbook = openpyxl.load_workbook(config['station_list_path'], read_only=True, data_only=True)
     try:
         sheet = workbook['站点信息和记录']
@@ -75,6 +75,7 @@ def calculate_average():
 
     try:
         import scrape_wmo
+        scrape_wmo.refresh_station_metadata()
         station = next((item for item in scrape_wmo.station_list if str(item.get('USAF', '')).strip() == station_id), None)
         if station is None or not station.get('rp5'):
             return jsonify({'error': 'The selected station is not available in the station list.'}), 400

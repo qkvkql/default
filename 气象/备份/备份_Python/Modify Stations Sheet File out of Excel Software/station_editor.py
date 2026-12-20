@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.error
@@ -18,8 +19,9 @@ from urllib.parse import urlparse
 from openpyxl import load_workbook
 
 
-DEFAULT_WORKBOOK_PATH = Path(r"D:\文档\GIT SYNC\default\气象\For_Python_站点信息和记录.xlsx")
-CONFIG_PATH = Path(__file__).with_name("station_editor_config.json")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Overall Configuration"))
+from my_stations_metadata import get_my_stations_metadata_path, set_my_stations_metadata_path
+
 HOST = "127.0.0.1"
 PORT = 8765
 WRITE_LOCK = threading.Lock()
@@ -27,15 +29,11 @@ REQUIRED_HEADERS = ("min", "max", "avg")
 IDENTITY_HEADERS = ("id", "serial_id", "USAF", "rp5", "WBAN", "cn_name", "level1", "country")
 
 
-def configured_workbook_path():
-    try:
-        config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        return Path(config.get("workbook_path", DEFAULT_WORKBOOK_PATH))
-    except (OSError, ValueError, TypeError):
-        return DEFAULT_WORKBOOK_PATH
-
-
-ACTIVE_WORKBOOK_PATH = configured_workbook_path()
+def current_workbook_path(payload):
+    path = get_my_stations_metadata_path().resolve()
+    if payload.get("workbook_path") != str(path):
+        raise ValueError("共享工作簿路径已变化，请重新载入后再编辑。")
+    return path
 
 
 PAGE = r'''<!doctype html>
@@ -128,7 +126,7 @@ PAGE = r'''<!doctype html>
   <header>
     <h1>气象站数据编辑器</h1>
     <div class="sub" id="file-label">正在连接工作簿…</div>
-    <div class="pathbar"><label for="workbook-path">工作簿路径</label><input id="workbook-path" type="text" spellcheck="false" placeholder="输入 .xlsx 完整路径"><button id="load-path" class="primary">载入此文件</button></div>
+    <div class="pathbar"><label for="workbook-path">工作簿路径</label><input id="workbook-path" type="text" spellcheck="false" placeholder="输入 .xlsx 完整路径"><button id="load-path" class="primary">载入并更新共享路径</button></div>
   </header>
   <main>
     <div id="move-banner" class="move-banner" hidden></div>
@@ -161,7 +159,7 @@ PAGE = r'''<!doctype html>
     <div class="dialog-foot"><button type="button" id="view-close">关闭</button></div>
   </dialog>
 <script>
-const state = { rows: [], headers: [], visibleRows: [], pending: new Map(), busy: new Set(), insertAfter: null, editRow: null, formMode: "insert", unsavedOnly: false, moveSource: null, moveBusy: false };
+const state = { workbookPath: "", rows: [], headers: [], visibleRows: [], pending: new Map(), busy: new Set(), insertAfter: null, editRow: null, formMode: "insert", unsavedOnly: false, moveSource: null, moveBusy: false };
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 const norm = value => value == null ? "" : String(value);
@@ -301,6 +299,7 @@ async function loadData() {
     warningBox.textContent = numericWarnings.length
       ? `发现 ${numericWarnings.length} 个非数字值（可在“修改站点信息”中修正）：\n${numericWarnings.join("\n")}`
       : "";
+    state.workbookPath = data.path;
     state.rows = data.rows;
     state.headers = data.headers;
     state.pending.clear();
@@ -416,7 +415,7 @@ async function moveStationBefore(targetSerialId) {
   state.moveBusy = true;
   draw();
   try {
-    const response = await fetch("/api/move", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({source_serial_id:sourceSerialId, target_serial_id:targetSerialId})});
+    const response = await fetch("/api/move", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({workbook_path:state.workbookPath, source_serial_id:sourceSerialId, target_serial_id:targetSerialId})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "移动失败");
     state.moveSource = null;
@@ -455,7 +454,7 @@ async function saveRow(rowNo) {
   }
   state.busy.add(rowNo); draw();
   try {
-    const response = await fetch("/api/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({row:rowNo, values, revision:state.rows.find(x=>x.row===rowNo).revision})});
+    const response = await fetch("/api/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({workbook_path:state.workbookPath, row:rowNo, values, revision:state.rows.find(x=>x.row===rowNo).revision})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "保存失败");
     const row = state.rows.find(x=>x.row===rowNo);
@@ -650,7 +649,7 @@ $("insert-form").addEventListener("submit", async e => {
     const payload = isEditing
       ? {row:state.editRow, values, revision:source?.revision}
       : {after_serial_id:state.insertAfter, values};
-    const response = await fetch(endpoint, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    const response = await fetch(endpoint, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({...payload, workbook_path:state.workbookPath})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || (isEditing ? "修改失败" : "插入失败"));
     $("insert-dialog").close();
@@ -822,9 +821,7 @@ def set_workbook_path(raw_path):
         raise ValueError("所选路径不是文件。")
     # Validate the workbook and its required data columns before changing the active file.
     read_stations(candidate)
-    CONFIG_PATH.write_text(json.dumps({"workbook_path": str(candidate)}, ensure_ascii=False, indent=2), encoding="utf-8")
-    global ACTIVE_WORKBOOK_PATH
-    ACTIVE_WORKBOOK_PATH = candidate
+    set_my_stations_metadata_path(candidate)
     return candidate
 
 
@@ -1124,11 +1121,11 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/data":
             try:
                 with WRITE_LOCK:
-                    path = ACTIVE_WORKBOOK_PATH
+                    path = get_my_stations_metadata_path().resolve()
                     sheet, rows, headers, _, numeric_warnings = read_stations(path)
                 self.send_json(200, {"path": str(path), "sheet": sheet, "rows": rows, "headers": headers, "count": len(rows), "numeric_warnings": numeric_warnings})
             except Exception as exc:
-                self.send_json(500, {"path": str(ACTIVE_WORKBOOK_PATH), "error": str(exc)})
+                self.send_json(500, {"path": str(locals().get("path", "")), "error": str(exc)})
             return
         self.send_json(404, {"error": "Not found"})
 
@@ -1148,21 +1145,21 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/insert":
                 after_serial_id = int(payload["after_serial_id"])
                 with WRITE_LOCK:
-                    new_station_id, new_serial_id = insert_station(ACTIVE_WORKBOOK_PATH, after_serial_id, payload.get("values", {}))
+                    new_station_id, new_serial_id = insert_station(current_workbook_path(payload), after_serial_id, payload.get("values", {}))
                 self.send_json(200, {"ok": True, "id": new_station_id, "serial_id": new_serial_id})
                 return
             if route == "/api/move":
                 source_serial_id = int(payload["source_serial_id"])
                 target_serial_id = int(payload["target_serial_id"])
                 with WRITE_LOCK:
-                    station_id, new_serial_id = move_station(ACTIVE_WORKBOOK_PATH, source_serial_id, target_serial_id)
+                    station_id, new_serial_id = move_station(current_workbook_path(payload), source_serial_id, target_serial_id)
                 self.send_json(200, {"ok": True, "id": station_id, "serial_id": new_serial_id})
                 return
             if route == "/api/update":
                 row_no = int(payload["row"])
                 with WRITE_LOCK:
                     station_id, new_revision = update_station(
-                        ACTIVE_WORKBOOK_PATH,
+                        current_workbook_path(payload),
                         row_no,
                         payload.get("values", {}),
                         str(payload.get("revision", "")),
@@ -1173,7 +1170,7 @@ class Handler(BaseHTTPRequestHandler):
             values = payload["values"]
             revision = str(payload["revision"])
             with WRITE_LOCK:
-                new_revision = save_station(ACTIVE_WORKBOOK_PATH, row_no, values, revision)
+                new_revision = save_station(current_workbook_path(payload), row_no, values, revision)
             self.send_json(200, {"ok": True, "revision": new_revision})
         except PermissionError:
             self.send_json(423, {"error": "无法写入工作簿。请关闭 Excel 中打开的该文件后重试，并确认文件夹可写。"})
@@ -1270,7 +1267,7 @@ def main():
     print(f"气象站数据编辑器已启动：{url}")
     if actual_port != PORT:
         print(f"默认端口 {PORT} 不可用，已改用端口 {actual_port}。")
-    print(f"当前工作簿：{ACTIVE_WORKBOOK_PATH}")
+    print(f"当前工作簿：{get_my_stations_metadata_path()}")
     print("保持此窗口打开即可使用；按 Ctrl+C 停止服务。")
     threading.Timer(0.8, lambda: open_firefox(url)).start()
     try:

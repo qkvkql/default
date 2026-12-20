@@ -34,9 +34,11 @@
           <button type="button" id="settings-close" class="icon-close" aria-label="Close settings" title="Close">&times;</button>
         </div>
         <form method="post" action="{{ url_for('update_settings') }}" class="settings-form">
-          <label>Excel source file path<input name="excel_path" value="{{ settings.excel_path }}" spellcheck="false"></label>
+          <input type="hidden" name="original_excel_path" value="{{ settings.excel_path }}">
+          <label>Shared station workbook path<input name="excel_path" value="{{ settings.excel_path }}" spellcheck="false"></label>
           <label>Apps Script web app URL<input name="apps_script_url" value="{{ settings.apps_script_url }}" placeholder="https://script.google.com/macros/s/.../exec" spellcheck="false"></label>
           <label>Shared access key<input name="apps_script_key" type="password" value="{{ settings.apps_script_key }}" placeholder="The same key configured in Apps Script" spellcheck="false" autocomplete="new-password"></label>
+          <p class="micro">Changing the workbook path updates the shared configuration for all station projects.</p>
           <p class="micro">The Apps Script must be deployed from the destination spreadsheet and its first sheet must have the headers <code>id, cn_name, date, min, max, avg, data_note</code>.</p>
           <div class="actions">
             <button type="submit" class="button primary">Save settings</button>

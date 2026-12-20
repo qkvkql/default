@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import functools
 import re
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -13,15 +14,20 @@ from flask import Flask, jsonify, render_template, request
 
 from weather_scrape import compute_eight_point_average, compute_monthly_partial_means
 
-# Path to the station info Excel file
-STATIONS_XLSX = r"D:\文档\GIT SYNC\default\气象\For_Python_站点信息和记录.xlsx"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Overall Configuration"))
+from my_stations_metadata import get_my_stations_metadata_path
+
 BULK_STATIONS_CSV = Path(__file__).with_name("bulk_stations.csv")
 
 
-@functools.lru_cache(maxsize=1)
 def _load_stations() -> list[dict]:
-    """Read the Excel file once and return filtered station list."""
-    wb = openpyxl.load_workbook(STATIONS_XLSX, read_only=True, data_only=True)
+    return _load_stations_for_path(get_my_stations_metadata_path())
+
+
+@functools.lru_cache(maxsize=1)
+def _load_stations_for_path(stations_xlsx: Path) -> list[dict]:
+    """Cache the station list for the currently configured workbook path."""
+    wb = openpyxl.load_workbook(stations_xlsx, read_only=True, data_only=True)
     ws = wb.active
     rows = ws.iter_rows(values_only=True)
     headers = [str(h) if h is not None else "" for h in next(rows)]

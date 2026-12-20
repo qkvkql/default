@@ -8,7 +8,7 @@
 2. 双击 `start_station_editor.bat`。编辑器默认使用 `http://127.0.0.1:8765` 并在 Firefox 中打开；如果默认端口不可用，会自动尝试后续端口。再次启动时，如果已有编辑器正在运行，会打开现有页面。
 3. 保持启动窗口运行；完成后按 `Ctrl+C` 关闭服务。
 
-页面顶部的“工作簿路径”输入框可修改文件位置；点击“载入此文件”后，编辑器会先验证文件。最近一次成功载入的路径会保存在 `station_editor_config.json`，下次启动继续使用。首次启动默认使用 `station_editor.py` 中的 `DEFAULT_WORKBOOK_PATH`。
+页面顶部的“工作簿路径”输入框可修改文件位置。点击“载入并更新共享路径”后，编辑器会先验证文件，再更新 `D:\文档\Overall Configuration\myStationsMetadata.config.json`。此路径由所有使用站点元数据的项目共享。若在外部修改配置，请在编辑器中重新载入后再编辑。
 
 ## 编辑
 

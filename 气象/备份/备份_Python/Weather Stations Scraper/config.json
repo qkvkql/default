@@ -1,10 +1,8 @@
 {
-    "station_list_path": "D:/文档/GIT SYNC/default/气象/For_Python_站点信息和记录.xlsx",
     "scraped_path": "scraped_data.json",
     "ready_data_path": "stations_data.js",
     "only_for_mongolia_json_path": "only_for_mongolia.json",
     "mongolia_records": {
-        "path": "D:/文档/GIT SYNC/default/气象/蒙古存档.xlsx",
         "sheet_names": ["低温存档", "高温存档", "均温存档"]
     },
     "Mongolia": {

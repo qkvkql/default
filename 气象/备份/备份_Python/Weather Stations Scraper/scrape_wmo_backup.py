@@ -19,8 +19,9 @@ import pandas as pd
 from io import StringIO
 
 # ******** ******** ******** ******** 读取配置文件 ******** ******** ******** ********
-with open('config.json', 'r', encoding='utf-8') as file:
-    config = json.load(file)
+from project_config import load_project_config
+
+config = load_project_config()
 
 # ******** ******** ******** ******** 配置 ******** ******** ******** ********
 max_for_compare = 10

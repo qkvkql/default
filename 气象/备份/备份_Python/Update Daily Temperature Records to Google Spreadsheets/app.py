@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,9 @@ from typing import Any
 import requests
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from openpyxl import load_workbook
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Overall Configuration"))
+from my_stations_metadata import get_my_stations_metadata_path, set_my_stations_metadata_path
 
 
 ROOT = Path(__file__).resolve().parent
@@ -26,7 +30,6 @@ class ImportProblem(Exception):
 
 def load_settings() -> dict[str, str]:
     defaults = {
-        "excel_path": r"D:\文档\GIT SYNC\default\气象\For_Python_站点信息和记录.xlsx",
         "apps_script_url": "",
         "apps_script_key": "",
     }
@@ -36,11 +39,27 @@ def load_settings() -> dict[str, str]:
             defaults.update({key: str(saved.get(key, defaults[key])) for key in defaults})
         except (OSError, json.JSONDecodeError, TypeError):
             pass
+    defaults["excel_path"] = str(get_my_stations_metadata_path())
     return defaults
 
 
 def save_settings(settings: dict[str, str]) -> None:
-    SETTINGS_FILE.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+    local_settings = {key: value for key, value in settings.items() if key != "excel_path"}
+    SETTINGS_FILE.write_text(json.dumps(local_settings, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def save_form_settings(form) -> None:
+    settings = load_settings()
+    original_path = form.get("original_excel_path", settings["excel_path"])
+    requested_path = form.get("excel_path", original_path).strip()
+    if requested_path != original_path:
+        if original_path != settings["excel_path"]:
+            raise ValueError("The shared workbook path changed. Reload the page before changing it.")
+        set_my_stations_metadata_path(requested_path)
+    for key in ("apps_script_url", "apps_script_key"):
+        if key in form:
+            settings[key] = form.get(key, "").strip()
+    save_settings(settings)
 
 
 def clean_id(value: Any) -> int | float | str:
@@ -231,11 +250,11 @@ def index():
 
 @app.post("/settings")
 def update_settings():
-    settings = load_settings()
-    settings["excel_path"] = request.form.get("excel_path", "").strip()
-    settings["apps_script_url"] = request.form.get("apps_script_url", "").strip()
-    settings["apps_script_key"] = request.form.get("apps_script_key", "").strip()
-    save_settings(settings)
+    try:
+        save_form_settings(request.form)
+    except (OSError, ValueError) as exc:
+        flash(f"Could not save settings: {exc}", "error")
+        return redirect(url_for("index"))
     flash("Settings saved on this computer.", "success")
     return redirect(url_for("index"))
 
@@ -243,11 +262,11 @@ def update_settings():
 @app.post("/connect")
 def connect():
     if request.form:
-        settings = load_settings()
-        for key in ("excel_path", "apps_script_url", "apps_script_key"):
-            if key in request.form:
-                settings[key] = request.form.get(key, "").strip()
-        save_settings(settings)
+        try:
+            save_form_settings(request.form)
+        except (OSError, ValueError) as exc:
+            flash(f"Could not save settings: {exc}", "error")
+            return redirect(url_for("index"))
     try:
         result = call_apps_script({"action": "ping"})
         spreadsheet_name = result.get("spreadsheetName", "Google Spreadsheet")

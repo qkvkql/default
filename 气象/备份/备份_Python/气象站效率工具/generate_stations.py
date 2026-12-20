@@ -9,6 +9,11 @@ import html
 import json
 from urllib.parse import quote
 
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Overall Configuration"))
+from my_stations_metadata import get_my_stations_metadata_path
+
 # ==========================================
 # 1. & 2. Define the Class for URL Generation
 # ==========================================
@@ -1478,7 +1483,7 @@ def generate_html(stations, output_file="站点大全.html"):
 # Main Execution
 # ==========================================
 if __name__ == "__main__":
-    FILE_PATH = r"D:\文档\GIT SYNC\default\气象\For_Python_站点信息和记录.xlsx"
+    FILE_PATH = get_my_stations_metadata_path()
     
     data = load_and_process_data(FILE_PATH)
     
