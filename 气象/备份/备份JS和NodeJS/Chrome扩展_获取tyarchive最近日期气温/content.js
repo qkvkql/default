@@ -326,8 +326,7 @@
       border-top: 1px solid #334155;
       padding-top: 9px;
     }
-    #direct-actions { display: flex; gap: 6px; }
-    #direct-retrieve-btn, #direct-table-btn, #direct-copy-btn {
+    #direct-retrieve-btn, #direct-copy-btn {
       width: 100%;
       border: 1px solid #3b82f6;
       border-radius: 8px;
@@ -337,15 +336,10 @@
       font-weight: 700;
       cursor: pointer;
     }
-    #direct-retrieve-btn, #direct-table-btn {
-      flex: 1 1 0;
-      min-width: 0;
-      padding: 11px 5px;
-      font-size: 12px;
-    }
+    #direct-retrieve-btn { padding: 11px 10px; font-size: 14px; }
     #direct-copy-btn { padding: 6px 10px; font-size: 12px; }
-    #direct-retrieve-btn:hover, #direct-table-btn:hover, #direct-copy-btn:hover { background: #2563eb; }
-    #direct-retrieve-btn:disabled, #direct-table-btn:disabled { opacity: 0.65; cursor: wait; }
+    #direct-retrieve-btn:hover, #direct-copy-btn:hover { background: #2563eb; }
+    #direct-retrieve-btn:disabled { opacity: 0.65; cursor: wait; }
     #direct-result[hidden] { display: none; }
     #direct-result { margin-top: 8px; }
     #direct-result-text {
@@ -796,10 +790,7 @@
         </div>
       </div>
       <div id="direct-retrieve-section">
-        <div id="direct-actions">
-          <button id="direct-retrieve-btn" type="button" title="获取当前站点数据，均温仅从页内获取">Directly Retrieve</button>
-          <button id="direct-table-btn" type="button" title="复制当前站点全部日期的日期、最低、最高和平均气温">Copy Full Table</button>
-        </div>
+        <button id="direct-retrieve-btn" type="button" title="获取当前站点数据，均温仅从页内获取">Directly Retrieve</button>
         <div id="direct-result" hidden>
           <pre id="direct-result-text" aria-live="polite"></pre>
           <button id="direct-copy-btn" type="button">Copy result</button>
@@ -822,7 +813,6 @@
   const fetchExternalAvgToggle = shadow.getElementById('fetch-external-avg-toggle');
   const hourlyExtremaToggle = shadow.getElementById('hourly-extrema-toggle');
   const directRetrieveBtn = shadow.getElementById('direct-retrieve-btn');
-  const directTableBtn = shadow.getElementById('direct-table-btn');
   const directResult = shadow.getElementById('direct-result');
   const directResultText = shadow.getElementById('direct-result-text');
   const directCopyBtn = shadow.getElementById('direct-copy-btn');
@@ -1172,36 +1162,8 @@
     console.log('[Tyarchive] Custom 数据视图 overlay shown');
   }
 
-  function clickChartDataViewControl(canvas, pageWindow) {
-    const target = canvas.parentElement;
-    const rect = canvas.getBoundingClientRect();
-    if (!target || rect.width < 200 || rect.height < 40) return;
-    // The daily chart currently places 数据视图 first in its canvas toolbox.
-    const options = {
-      view: pageWindow, clientX: rect.right - 136, clientY: rect.top + 15,
-      bubbles: true, cancelable: true, button: 0
-    };
-    const pointer = type => {
-      if (!pageWindow.PointerEvent) return;
-      target.dispatchEvent(new pageWindow.PointerEvent(type, {
-        ...options, pointerId: 1, pointerType: 'mouse', isPrimary: true,
-        buttons: type === 'pointerdown' ? 1 : 0
-      }));
-    };
-    const mouse = type => target.dispatchEvent(new pageWindow.MouseEvent(type, {
-      ...options, buttons: type === 'mousedown' ? 1 : 0
-    }));
-    pointer('pointermove');
-    mouse('mousemove');
-    pointer('pointerdown');
-    mouse('mousedown');
-    pointer('pointerup');
-    mouse('mouseup');
-    mouse('click');
-  }
-
   // ── triggerDataView: open ECharts 数据视图 after chart renders ───────────────
-  function triggerDataView({ nativeOnly = false, shouldContinue = () => true } = {}) {
+  function triggerDataView() {
     const pageDoc = getRealtimeDocument();
     const pageWindow = pageDoc.defaultView || window;
     let waited = 0;
@@ -1210,13 +1172,7 @@
 
     const poller = setInterval(() => {
       waited += INTERVAL;
-      if (!shouldContinue()) {
-        clearInterval(poller);
-        return;
-      }
-
-      const canvas = pageDoc.querySelector('#chart canvas[data-zr-dom-id]') ||
-        pageDoc.querySelector('canvas[data-zr-dom-id]');
+      const canvas = pageDoc.querySelector('canvas[data-zr-dom-id]');
       if (!canvas) {
         if (waited >= MAX_WAIT) { clearInterval(poller); console.warn('[Tyarchive] Chart canvas never appeared'); }
         return;
@@ -1312,21 +1268,6 @@
         return false;
       };
 
-      if (nativeOnly) {
-        const htmlControl = Array.from(pageDoc.querySelectorAll(
-          'button, [role="button"], [title*="数据视图"], [aria-label*="数据视图"], [data-title*="数据视图"]'
-        )).find(element => {
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && (
-            ['title', 'aria-label', 'data-title'].some(attr => (element.getAttribute(attr) || '').includes('数据视图')) ||
-            (element.textContent || '').trim() === '数据视图'
-          );
-        });
-        if (htmlControl) htmlControl.click();
-        else clickChartDataViewControl(canvas, pageWindow);
-        return;
-      }
-
       if (tryHTMLDataViewButton()) return;
 
       // ── Strategy 1: Extract chart data directly in page's MAIN world ────────
@@ -1402,7 +1343,6 @@
         console.log('[Tyarchive] 数据视图 attempted via zrContainer MouseEvent spray');
       }
     }, INTERVAL);
-    return () => clearInterval(poller);
   }
 
   // ── watchNativeDataView: intercept ECharts native data-view textarea ─────────
@@ -1531,50 +1471,6 @@
     return text === 'NaN' || text === '-' ? '' : text;
   }
 
-  function getTemperatureColumns(seriesNames = [], requireNamed = false) {
-    const names = seriesNames.map(name => String(name || '').replace(/\s/g, '').replace(/[（(].*$/, ''));
-    const avgIndex = names.findIndex(name => /^(日)?(平均气温|平均温度|均温)$/.test(name));
-    const maxIndex = names.findIndex(name => /^(日)?(最高气温|最高温度|最高温)$/.test(name));
-    const minIndex = names.findIndex(name => /^(日)?(最低气温|最低温度|最低温)$/.test(name));
-    if (avgIndex >= 0 && maxIndex >= 0 && minIndex >= 0) {
-      return { avg: avgIndex + 1, max: maxIndex + 1, min: minIndex + 1 };
-    }
-    // Legacy data views have a fixed column order and may omit series names.
-    if (requireNamed && names.some(Boolean)) return null;
-    return { avg: 4, max: 5, min: 6 };
-  }
-
-  function formatChartDate(value, defaultYear) {
-    const text = String(value ?? '').trim();
-    const full = text.match(/^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?$/);
-    const short = full ? null : text.match(/^(\d{1,2})(?:月|[-/])(\d{1,2})日?$/);
-    if (!full && !short) return '';
-    const year = Number(full ? full[1] : defaultYear);
-    const month = Number(full ? full[2] : short[1]);
-    const day = Number(full ? full[3] : short[2]);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  }
-
-  function buildFullTableText(chart, defaultYear) {
-    const columns = getTemperatureColumns(chart.seriesNames || [], true);
-    if (!columns) return null;
-    const lastColumn = Math.max(columns.min, columns.max, columns.avg);
-    const lines = [];
-    for (const line of String(chart.data || '').split(/\r?\n/)) {
-      const cells = line.split('\t');
-      const date = formatChartDate(cells[0], defaultYear);
-      if (!date || cells.length <= lastColumn) continue;
-      const temperature = index => {
-        const value = cleanTemperatureCell(cells[index]);
-        return isTemperature(value) ? value : '';
-      };
-      lines.push([date, temperature(columns.min), temperature(columns.max), temperature(columns.avg)].join('\t'));
-    }
-    return lines.length ? { text: lines.join('\n'), count: lines.length } : null;
-  }
-
   function findTemperatureRow(rawText, targetMMDD, seriesNames = []) {
     const parts = targetMMDD.match(/^(\d{2})-(\d{2})$/);
     if (!parts) return null;
@@ -1584,12 +1480,18 @@
       .find(row => row.length >= 7 && row[0].trim().startsWith(targetDate));
     if (!cols) return null;
 
-    const columns = getTemperatureColumns(seriesNames);
+    // Use named temperature series when available, with the native table order
+    // as a fallback for data views that do not include series names.
+    const names = seriesNames.map(name => String(name || '').replace(/\s/g, '').replace(/[（(].*$/, ''));
+    const avgIndex = names.findIndex(name => /^(日)?(平均气温|平均温度|均温)$/.test(name));
+    const maxIndex = names.findIndex(name => /^(日)?(最高气温|最高温度|最高温)$/.test(name));
+    const minIndex = names.findIndex(name => /^(日)?(最低气温|最低温度|最低温)$/.test(name));
+    const named = avgIndex >= 0 && maxIndex >= 0 && minIndex >= 0;
     return {
       date: cols[0].trim(),
-      avg: cleanTemperatureCell(cols[columns.avg]),
-      max: cleanTemperatureCell(cols[columns.max]),
-      min: cleanTemperatureCell(cols[columns.min])
+      avg: cleanTemperatureCell(cols[named ? avgIndex + 1 : 4]),
+      max: cleanTemperatureCell(cols[named ? maxIndex + 1 : 5]),
+      min: cleanTemperatureCell(cols[named ? minIndex + 1 : 6])
     };
   }
 
@@ -1672,17 +1574,22 @@
     const existing = Array.from(pageDoc.querySelectorAll('table.rt-data-view-table')).find(isVisible);
     if (existing) return readTable(existing);
 
-    if (!isSamePageStation(station)) return null;
+    const viewButton = Array.from(pageDoc.querySelectorAll(
+      '[title*="数据视图"], [aria-label*="数据视图"], [data-title*="数据视图"], button, [role="button"]'
+    )).find(element => isVisible(element) && (
+      ['title', 'aria-label', 'data-title'].some(attr => (element.getAttribute(attr) || '').includes('数据视图')) ||
+      (element.textContent || '').trim() === '数据视图'
+    ));
+    if (!viewButton || getSelectedPageStation()?.label !== station.label) return null;
 
     directNativeViewPending = true;
     let openedTable = null;
-    let cancelTrigger = null;
     try {
-      cancelTrigger = triggerDataView({ nativeOnly: true, shouldContinue: () => isSamePageStation(station) });
-      for (let attempt = 0; attempt < 150; attempt++) {
+      viewButton.dispatchEvent(new pageWindow.MouseEvent('click', { bubbles: true, cancelable: true }));
+      for (let attempt = 0; attempt < 60; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 100));
         openedTable = Array.from(pageDoc.querySelectorAll('table.rt-data-view-table')).find(isVisible) || null;
-        if (!isSamePageStation(station)) return null;
+        if (getSelectedPageStation()?.label !== station.label) return null;
         if (openedTable) {
           const data = readTable(openedTable);
           if (data) return data;
@@ -1690,7 +1597,6 @@
       }
       return null;
     } finally {
-      if (cancelTrigger) cancelTrigger();
       // Close only the temporary view opened for this request.
       try {
         let container = openedTable?.parentElement;
@@ -1707,29 +1613,6 @@
         directNativeViewPending = false;
       }
     }
-  }
-
-  async function getSelectedStationChart(station, preferTable = false) {
-    if (preferTable) {
-      try {
-        const table = await readSelectedNativeDataView(station);
-        if (table?.data && getTemperatureColumns(table.seriesNames || [], true)) return table;
-      } catch (error) {
-        console.warn('[Tyarchive] Native data view unavailable:', error.message);
-      }
-    }
-    try {
-      const chart = await sendExtensionRequest({ action: 'triggerDataViewMain', stationLabel: station.label });
-      if (chart?.ok && chart.data) return chart;
-    } catch (error) {
-      console.warn('[Tyarchive] Direct chart extraction unavailable:', error.message);
-    }
-    return preferTable ? null : readSelectedNativeDataView(station);
-  }
-
-  function isSamePageStation(station) {
-    const current = getSelectedPageStation();
-    return !!current && current.label === station.label && current.metadata === station.metadata && current.isAuto === station.isAuto;
   }
 
   directRetrieveBtn.addEventListener('click', async () => {
@@ -1753,7 +1636,13 @@
     directResult.hidden = true;
     directCopyBtn.textContent = 'Copy result';
     try {
-      const chart = await getSelectedStationChart(station);
+      let chart = null;
+      try {
+        chart = await sendExtensionRequest({ action: 'triggerDataViewMain', stationLabel: station.label });
+      } catch (error) {
+        console.warn('[Tyarchive] Direct chart extraction unavailable:', error.message);
+      }
+      if (!chart?.ok || !chart.data) chart = await readSelectedNativeDataView(station);
       if (!chart?.ok || !chart.data) {
         showToast('未找到当前选中站点的图表数据');
         return;
@@ -1765,7 +1654,8 @@
       }
       // Direct retrieval never requests an external average.
       const avg = useInternalAvg && isTemperature(row.avg) ? row.avg : '';
-      if (!isSamePageStation(station)) {
+      const current = getSelectedPageStation();
+      if (!current || current.label !== station.label || current.metadata !== station.metadata || current.isAuto !== station.isAuto) {
         showToast('页面站点已切换，请重新获取', 'warning');
         return;
       }
@@ -1780,45 +1670,6 @@
       if (activeOpId === opId) activeOpId = 0;
       directRetrieveBtn.disabled = false;
       directRetrieveBtn.textContent = 'Directly Retrieve';
-    }
-  });
-
-  directTableBtn.addEventListener('click', async () => {
-    const station = getSelectedPageStation();
-    if (!station) return;
-    if (activeOpId !== 0) {
-      showToast('请等待当前站点数据获取完成后再操作');
-      return;
-    }
-    const opId = ++operationCounter;
-    activeOpId = opId;
-    directTableBtn.disabled = true;
-    directTableBtn.textContent = 'Copying…';
-    try {
-      const chart = await getSelectedStationChart(station, true);
-      if (!isSamePageStation(station)) {
-        showToast('页面站点已切换，请重新获取', 'warning');
-        return;
-      }
-      // The daily chart labels omit the year. The page shows the current year
-      // in China for yearless dates. Explicit years in chart labels take priority.
-      const year = Number(new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Shanghai', year: 'numeric'
-      }).format(new Date()));
-      const result = chart?.data ? buildFullTableText(chart, year) : null;
-      if (!result) {
-        showToast('未找到完整的逐日最低、最高和平均气温数据');
-        return;
-      }
-      const copied = await writeClipboard(result.text);
-      showToast(copied ? `✓ 已复制 ${result.count} 行` : '复制失败，请重试', copied ? 'success' : 'error');
-    } catch (error) {
-      console.warn('[Tyarchive] Full table copy failed:', error.message);
-      showToast('复制逐日气温表失败');
-    } finally {
-      if (activeOpId === opId) activeOpId = 0;
-      directTableBtn.disabled = false;
-      directTableBtn.textContent = 'Copy Full Table';
     }
   });
 
