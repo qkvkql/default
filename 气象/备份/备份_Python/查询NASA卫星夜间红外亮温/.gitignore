@@ -1,0 +1,19 @@
+# Secrets
+.env
+*.netrc
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Local data / downloads / SQLite DB
+data/
+*.nc
+*.h5
+*.hdf
+*.db
+*.sqlite3

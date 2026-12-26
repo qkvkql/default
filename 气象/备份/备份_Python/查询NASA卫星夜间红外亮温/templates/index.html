@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VIIRS 夜间 I5 红外亮温查询（NOAA-20 / NOAA-21 / Suomi NPP）</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">I5</div>
+        <div>
+          <h1>VIIRS 多卫星夜间红外亮温查询</h1>
+          <p class="subtitle">375m Band I5 原始亮温 · NOAA-20 / NOAA-21 / Suomi NPP · 多轨优选与极值定位</p>
+        </div>
+      </div>
+      <div class="header-status">
+        <span id="authBadge" class="status-pill status-muted">检查凭据中…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="layout-grid">
+      <!-- 左侧栏：表单 + 收藏 + 历史 -->
+      <aside class="sidebar">
+        <section class="card">
+          <div class="card-header">
+            <h2>查询参数</h2>
+            <button type="button" id="btnSaveFavToggle" class="btn-link">收藏当前点位</button>
+          </div>
+
+          <form id="queryForm" novalidate>
+            <div class="mode-tabs" role="tablist" aria-label="查询模式">
+              <button type="button" id="tabSingle" class="mode-tab active" role="tab" aria-selected="true">单日查询</button>
+              <button type="button" id="tabMultiday" class="mode-tab" role="tab" aria-selected="false">多日平均</button>
+            </div>
+
+            <div class="field">
+              <label for="coordPaste">快速粘贴坐标 <span class="hint">（支持 "lat, lon" 一键拆分）</span></label>
+              <div class="input-inline">
+                <input type="text" id="coordPaste" placeholder="例如：62.0355, 129.6755" />
+                <button type="button" id="btnSplitCoords" class="btn btn-secondary btn-sm">拆分</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="inputLat">纬度 (°N)</label>
+                <input type="number" id="inputLat" step="any" min="-90" max="90" placeholder="52.97" required />
+              </div>
+              <div class="field">
+                <label for="inputLon">经度 (°E)</label>
+                <input type="number" id="inputLon" step="any" min="-180" max="180" placeholder="122.51" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label id="satGroupLabel">卫星数据源 <span class="hint">（可多选，提升低温中心捕获率）</span></label>
+                <button type="button" id="btnToggleAllSats" class="btn-link">全选</button>
+              </div>
+              <div id="satCheckboxGroup" class="sat-checkbox-group" role="group" aria-label="卫星数据源选择">
+                <label class="sat-chip">
+                  <input type="checkbox" name="satellite" value="noaa20" checked />
+                  <span>NOAA-20</span>
+                </label>
+                <label class="sat-chip">
+                  <input type="checkbox" name="satellite" value="noaa21" />
+                  <span>NOAA-21</span>
+                </label>
+                <label class="sat-chip" title="仅支持归档版 VNP02IMG/VNP03IMG（无 NRT）">
+                  <input type="checkbox" name="satellite" value="snpp" />
+                  <span>Suomi NPP</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="singleDateRow" class="field-row">
+              <div class="field">
+                <label for="inputDate">目标日期 (UTC)</label>
+                <input
+                  type="text"
+                  id="inputDate"
+                  placeholder="YYYY-MM-DD"
+                  inputmode="numeric"
+                  maxlength="10"
+                  pattern="\d{4}-\d{2}-\d{2}"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="selectMode">数据源模式</label>
+                <select id="selectMode">
+                  <option value="auto" selected>auto（自动切换）</option>
+                  <option value="nrt">nrt（近实时 _NRT）</option>
+                  <option value="archive">archive（历史归档）</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="multiDateFields" class="hidden">
+              <div class="field-row">
+                <div class="field">
+                  <label for="inputStartDate">开始日期 (UTC)</label>
+                  <input type="text" id="inputStartDate" placeholder="YYYY-MM-DD" inputmode="numeric" maxlength="10" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="field">
+                  <label for="inputEndDate">结束日期 (UTC)</label>
+                  <input type="text" id="inputEndDate" placeholder="YYYY-MM-DD" inputmode="numeric" maxlength="10" autocomplete="off" spellcheck="false" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="selectModeMulti">数据源模式</label>
+                <select id="selectModeMulti">
+                  <option value="auto" selected>auto（优先归档，近实时补齐）</option>
+                  <option value="archive">archive（仅历史归档）</option>
+                  <option value="nrt">nrt（仅近实时 _NRT）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label id="labelZenith" for="inputZenith">最大 sensor_zenith (°)</label>
+                <input type="number" id="inputZenith" step="1" min="1" max="80" value="30" required />
+              </div>
+              <div class="field">
+                <label for="inputRadius">搜索半径 (km)</label>
+                <input type="number" id="inputRadius" step="0.5" min="0.5" max="15" value="2.5" required />
+              </div>
+            </div>
+
+            <div id="multiOptionsBox" class="multi-options hidden">
+              <div class="multi-options-title">异常值剔除规则（多日平均）</div>
+              <label class="checkbox-label">
+                <input type="checkbox" id="checkMultiZenithFilter" />
+                <span>仅纳入观测角 &lt; 上方阈值（°）的轨次</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="checkFilterBadQf" checked />
+                <span>剔除质量异常旗标（<code>I05_quality_flags ≠ 0</code>）</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="checkTemporalFilter" checked />
+                <span>启用 MAD 时序异常剔除（回退当日次低轨次）</span>
+              </label>
+              <div class="field-row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:6px;">
+                  <label for="inputMinBtC">物理下限 (°C)</label>
+                  <input type="number" id="inputMinBtC" step="1" value="-100" />
+                </div>
+                <div class="field" style="margin-bottom:6px;">
+                  <label for="inputMaxBtC">物理上限 (°C)</label>
+                  <input type="number" id="inputMaxBtC" step="1" value="60" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field" style="margin-bottom:0;">
+                  <label for="inputMadZ">MAD Z 阈值</label>
+                  <input type="number" id="inputMadZ" step="0.5" min="1" max="10" value="3.5" />
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label for="inputMinDevK">最小偏离保护 (K)</label>
+                  <input type="number" id="inputMinDevK" step="1" min="5" max="60" value="20" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="selectFetchMode">读取方式</label>
+              <select id="selectFetchMode">
+                <option value="range" selected>range（省流量分片）</option>
+                <option value="download">download（整文件下载）</option>
+              </select>
+            </div>
+
+            <div class="field checkbox-field" style="margin-bottom: 10px;">
+              <label class="checkbox-label" for="checkKeepFiles">
+                <input type="checkbox" id="checkKeepFiles" />
+                <span>保留下载的 NetCDF-4 文件缓存（勾选将自动切为整文件下载）</span>
+              </label>
+            </div>
+
+            <!-- 可折叠的新增收藏表单 -->
+            <div id="favInlineBox" class="fav-inline hidden">
+              <div class="field">
+                <label for="favName">点位名称</label>
+                <input type="text" id="favName" placeholder="例如：雅库茨克河谷 / 漠河盆地" />
+              </div>
+              <div class="field">
+                <label for="favNote">备注（可选）</label>
+                <input type="text" id="favNote" placeholder="海拔、地形特征等" />
+              </div>
+              <div class="fav-inline-actions">
+                <button type="button" id="btnConfirmFav" class="btn btn-secondary btn-sm">保存收藏</button>
+                <button type="button" id="btnCancelFav" class="btn btn-ghost btn-sm">取消</button>
+              </div>
+            </div>
+
+            <button type="submit" id="btnSubmit" class="btn btn-primary btn-block">
+              <span class="btn-text">查询夜间亮温</span>
+            </button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>常用点位收藏</h2>
+            <span id="favCount" class="count-chip">0</span>
+          </div>
+          <div id="favoritesList" class="item-list">
+            <p class="empty-hint">暂无收藏点位，点击“收藏当前点位”保存。</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>最近查询记录</h2>
+              <p id="dbSizeHint" class="card-subtitle">SQLite 仅存轻量 JSON 摘要</p>
+              <p id="patchCacheHint" class="card-subtitle">补丁缓存：--</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+              <button type="button" id="btnClearPatchCache" class="btn-link">清补丁缓存</button>
+              <button type="button" id="btnRefreshHistory" class="btn-link">刷新</button>
+              <button type="button" id="btnClearHistory" class="btn-link btn-link-danger">清空</button>
+            </div>
+          </div>
+          <div id="historyList" class="item-list">
+            <p class="empty-hint">暂无查询记录。</p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- 右侧栏：结果展示 -->
+      <section class="main-panel">
+        <!-- 错误提示 -->
+        <div id="errorBanner" class="alert alert-error hidden" role="alert">
+          <strong id="errorTitle">查询失败</strong>
+          <p id="errorMessage"></p>
+        </div>
+
+        <!-- 加载状态 -->
+        <div id="loadingCard" class="card loading-card hidden">
+          <div class="loading-row">
+            <div class="spinner" aria-hidden="true"></div>
+            <div>
+              <h3>正在查询 NASA CMR 并分析 6 分钟轨道数据…</h3>
+              <p id="loadingSubtitle">下载 L1B / GEO NetCDF-4 文件可能需要数十秒至数分钟，请耐心等待。</p>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div id="progressBarFill" class="progress-indeterminate"></div>
+          </div>
+          <div class="loading-meta">已耗时：<span id="loadingElapsed">0s</span><span id="loadingProgressText"></span></div>
+        </div>
+
+        <!-- 空态引导 -->
+        <div id="emptyState" class="card empty-state">
+          <div class="empty-icon" aria-hidden="true">🛰️</div>
+          <h2>等待查询</h2>
+          <p>在左侧选择一颗或多颗 VIIRS 375m 卫星并输入经纬度与 UTC 日期，程序将自动配对各卫星的 L1B 与 GEO 6 分钟数据：</p>
+          <ul class="info-list">
+            <li><strong>NOAA-20</strong>：<code>VJ102IMG(_NRT)</code> + <code>VJ103IMG(_NRT)</code>（2018 起）</li>
+            <li><strong>NOAA-21</strong>：<code>VJ202IMG(_NRT)</code> + <code>VJ203IMG(_NRT)</code>（2023 起）</li>
+            <li><strong>Suomi NPP</strong>：<code>VNP02IMG</code> + <code>VNP03IMG</code>（2012–2026-11，仅归档版）</li>
+          </ul>
+          <p class="empty-note">默认使用省流量 HTTP Range 分片读取；切换整文件下载后也会自动清理临时文件。结果保存在本地 SQLite 数据库中。</p>
+        </div>
+
+        <!-- 结果容器 -->
+        <div id="resultsContainer" class="hidden">
+          <!-- 顶部推荐卡片 -->
+          <div id="recommendedCard" class="card hero-card">
+            <div class="hero-top">
+              <div>
+                <div class="hero-badges">
+                  <span id="recStatusBadge" class="badge">--</span>
+                  <span id="recSatBadge" class="badge badge-sat-noaa20 hidden">--</span>
+                  <span id="recQualityBadge" class="badge hidden">--</span>
+                  <span id="recSourceBadge" class="badge badge-outline">--</span>
+                  <span id="recDateBadge" class="badge badge-outline">--</span>
+                </div>
+                <h2 id="recTitle">推荐 Band I5 原始亮温</h2>
+              </div>
+              <div class="hero-actions">
+                <button type="button" id="btnExportJson" class="btn btn-secondary btn-sm">导出 JSON</button>
+              </div>
+            </div>
+
+            <div id="recMetricsWrap" class="hero-metrics">
+              <div class="temp-display">
+                <div class="temp-primary"><span id="recTempC">--</span><span class="unit">°C</span></div>
+                <div class="temp-secondary"><span id="recTempK">--</span> K</div>
+              </div>
+              <div class="metric-grid">
+                <div class="metric-item">
+                  <span class="metric-label">过境时间 (UTC)</span>
+                  <strong id="recUtc">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">sensor_zenith</span>
+                  <strong id="recZenith">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">窗口中位数</span>
+                  <strong id="recMedian">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">像元偏离距离</span>
+                  <strong id="recDistance">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <div id="extremesGrid" class="extremes-grid hidden">
+              <div id="coldestBox" class="coldest-box hidden">
+                <div class="coldest-main">
+                  <div>
+                    <div class="coldest-label-row">
+                      <span id="coldestTitle" class="coldest-label">窗口内最低亮温（极端低温）</span>
+                      <span id="coldestSatBadge" class="badge hidden">--</span>
+                      <span id="coldestQualityBadge" class="badge hidden">--</span>
+                    </div>
+                    <div class="coldest-temp">
+                      <strong id="coldestTempC">--</strong>°C
+                      <span class="coldest-temp-k">(<span id="coldestTempK">--</span> K)</span>
+                    </div>
+                  </div>
+                  <div class="coldest-coord-block">
+                    <span class="metric-label">最低值对应坐标 (lat, lon)</span>
+                    <div class="coord-copy-row">
+                      <code id="coldestCoord">--</code>
+                      <button type="button" id="btnCopyColdest" class="btn btn-secondary btn-sm">复制坐标</button>
+                    </div>
+                    <span id="coldestMeta" class="coldest-sub">--</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="warmestBox" class="coldest-box warmest-box hidden">
+                <div class="coldest-main">
+                  <div>
+                    <div class="coldest-label-row">
+                      <span id="warmestTitle" class="coldest-label">窗口内最高亮温（极端高温）</span>
+                      <span id="warmestSatBadge" class="badge hidden">--</span>
+                      <span id="warmestQualityBadge" class="badge hidden">--</span>
+                    </div>
+                    <div class="coldest-temp">
+                      <strong id="warmestTempC">--</strong>°C
+                      <span class="coldest-temp-k">(<span id="warmestTempK">--</span> K)</span>
+                    </div>
+                  </div>
+                  <div class="coldest-coord-block">
+                    <span class="metric-label">最高值对应坐标 (lat, lon)</span>
+                    <div class="coord-copy-row">
+                      <code id="warmestCoord">--</code>
+                      <button type="button" id="btnCopyWarmest" class="btn btn-secondary btn-sm">复制坐标</button>
+                    </div>
+                    <span id="warmestMeta" class="coldest-sub">--</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="recReasonBox" class="reason-box">
+              <strong>入选理由：</strong><span id="recReason">--</span>
+            </div>
+
+            <div id="warningsBox" class="warnings-box hidden"></div>
+
+            <div class="query-meta-bar">
+              <span>坐标：<code id="metaCoord">--</code></span>
+              <span>卫星：<code id="metaSatellites">--</code></span>
+              <span>模式：<code id="metaMode">--</code></span>
+              <span>角度阈值：<code id="metaZenith">--</code></span>
+              <span>流量：<code id="metaTraffic">--</code></span>
+              <span>产品：<code id="metaProducts">--</code></span>
+              <span>轨次：<code id="metaPassCount">--</code></span>
+            </div>
+          </div>
+
+          <!-- 轨次明细表 -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>当日全部夜间轨次明细</h2>
+                <p class="card-subtitle">点击任意行可展开配对 Granule ID、窗口统计与筛选排序详情</p>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="passes-table">
+                <thead>
+                  <tr>
+                    <th>UTC 时间</th>
+                    <th>Granule ID</th>
+                    <th>Zenith (°)</th>
+                    <th>中心 I5 (°C / K)</th>
+                    <th>窗口最低亮温及坐标 (lat, lon)</th>
+                    <th>窗口最高亮温及坐标 (lat, lon)</th>
+                    <th>center - median</th>
+                    <th>状态标签</th>
+                  </tr>
+                </thead>
+                <tbody id="passesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 数据源与流量信息 -->
+          <details class="card schema-details">
+            <summary>数据源、流量统计与文件清理状态</summary>
+            <div id="schemaMetaContent" class="schema-content"></div>
+          </details>
+        </div>
+
+        <!-- 多日平均结果容器 -->
+        <div id="multidayResultsContainer" class="hidden">
+          <div id="mdHeroCard" class="card hero-card state-clear">
+            <div class="hero-top">
+              <div>
+                <div class="hero-badges">
+                  <span class="badge badge-ok">多日平均结果</span>
+                  <span id="mdSatBadge" class="badge badge-sat-noaa20">--</span>
+                  <span id="mdSourceBadge" class="badge badge-outline">--</span>
+                  <span id="mdRangeBadge" class="badge badge-outline">--</span>
+                </div>
+                <h2>中心像元多日平均夜间 Band I5 亮温</h2>
+              </div>
+              <div class="hero-actions">
+                <button type="button" id="btnMdExportJson" class="btn btn-secondary btn-sm">导出 JSON</button>
+              </div>
+            </div>
+
+            <div class="hero-metrics">
+              <div class="temp-display">
+                <div class="temp-primary"><span id="mdCenterTempC">--</span><span class="unit">°C</span></div>
+                <div class="temp-secondary"><span id="mdCenterTempK">--</span> K</div>
+              </div>
+              <div class="metric-grid">
+                <div class="metric-item">
+                  <span class="metric-label">中心有效天数</span>
+                  <strong id="mdCenterDays">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">日间波动 std</span>
+                  <strong id="mdCenterStd">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">单日最低 ~ 最高</span>
+                  <strong id="mdCenterRange">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">异常回退 / 排除日</span>
+                  <strong id="mdCenterFallback">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="extremes-grid">
+              <div class="coldest-box">
+                <div class="coldest-main">
+                  <div>
+                    <div class="coldest-label-row">
+                      <span class="coldest-label">多日平均最低像元（平均冷池核心）</span>
+                      <span id="mdColdDaysBadge" class="badge badge-ok">--</span>
+                    </div>
+                    <div class="coldest-temp">
+                      <strong id="mdColdTempC">--</strong>°C
+                      <span class="coldest-temp-k">(<span id="mdColdTempK">--</span> K)</span>
+                    </div>
+                  </div>
+                  <div class="coldest-coord-block">
+                    <span class="metric-label">网格中心坐标 (lat, lon)</span>
+                    <div class="coord-copy-row">
+                      <code id="mdColdCoord">--</code>
+                      <button type="button" id="btnCopyMdCold" class="btn btn-secondary btn-sm">复制坐标</button>
+                    </div>
+                    <span id="mdColdMeta" class="coldest-sub">--</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="coldest-box warmest-box">
+                <div class="coldest-main">
+                  <div>
+                    <div class="coldest-label-row">
+                      <span class="coldest-label">多日平均最高像元（平均暖点核心）</span>
+                      <span id="mdWarmDaysBadge" class="badge badge-warn">--</span>
+                    </div>
+                    <div class="coldest-temp">
+                      <strong id="mdWarmTempC">--</strong>°C
+                      <span class="coldest-temp-k">(<span id="mdWarmTempK">--</span> K)</span>
+                    </div>
+                  </div>
+                  <div class="coldest-coord-block">
+                    <span class="metric-label">网格中心坐标 (lat, lon)</span>
+                    <div class="coord-copy-row">
+                      <code id="mdWarmCoord">--</code>
+                      <button type="button" id="btnCopyMdWarm" class="btn btn-secondary btn-sm">复制坐标</button>
+                    </div>
+                    <span id="mdWarmMeta" class="coldest-sub">--</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="reason-box">
+              <strong>统计摘要：</strong><span id="mdSummaryText">--</span>
+            </div>
+            <div id="mdWarningsBox" class="warnings-box hidden"></div>
+
+            <div class="query-meta-bar">
+              <span>中心：<code id="mdMetaCoord">--</code></span>
+              <span>网格：<code id="mdMetaGrid">--</code></span>
+              <span>异常剔除：<code id="mdMetaOutliers">--</code></span>
+              <span>流量：<code id="mdMetaTraffic">--</code></span>
+              <span>产品：<code id="mdMetaProduct">--</code></span>
+            </div>
+          </div>
+
+          <!-- 2D 空间均温分布热力图 -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>窗口内 375m 网格多日平均亮温分布</h2>
+                <p class="card-subtitle">鼠标悬停网格查看精确经纬度、均温与有效天数 · ● 中心点 · ▼ 平均最低 · ▲ 平均最高</p>
+              </div>
+              <div id="heatmapLegend" class="heatmap-legend"></div>
+            </div>
+            <div class="heatmap-wrap">
+              <div id="mdHeatmapGrid" class="md-heatmap-grid"></div>
+              <div id="mdHeatmapTooltip" class="heatmap-tooltip hidden"></div>
+            </div>
+          </div>
+
+          <!-- 逐日明细与异常剔除日志 -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>逐日取值与异常值剔除明细</h2>
+                <p class="card-subtitle">每格选取当日未异常轨次中的最低亮温；点击任意行展开被剔除轨次与回退详情</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="passes-table">
+                <thead>
+                  <tr>
+                    <th>UTC 日期</th>
+                    <th>轨次数</th>
+                    <th>中心像元 (°C)</th>
+                    <th>平均最低像元 (°C)</th>
+                    <th>平均最高像元 (°C)</th>
+                    <th>状态 / 异常回退</th>
+                  </tr>
+                </thead>
+                <tbody id="mdDailyTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <details class="card schema-details">
+            <summary>多日平均参数、异常统计与流量详情</summary>
+            <div id="mdMetaContent" class="schema-content"></div>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <span>本地运行 · 数据源自 NASA Earthdata (LAADS DAAC) · 仅作科研与观测辅助</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
