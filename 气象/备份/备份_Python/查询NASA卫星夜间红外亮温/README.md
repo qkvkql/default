@@ -16,7 +16,7 @@
   - 在 375m（`VJ103IMG` / `VJ203IMG` / `VNP03IMG`）中提取距离目标点最近的像元，同时读取 **`I05_quality_flags`**（像元质量旗标）与 **`I05_uncert_index`**（官方公式 `1.0 + scale * index²` 换算辐射不确定度 `%`），并计算可配置半径窗口（默认 `2.5 km`）统计量：最小值/最大值及其精确经纬度、中位数、标准差、`center - median` 局部冷池差值。
   - 保留当日所有夜间轨次明细。
   - 在具备有效中心亮温的轨次中，优先选 `sensor_zenith < max_zenith`（默认 `30°`）且角度最小者；当角度相差 `<= 5°` 时，优先选过境时间更晚（更接近当地黎明前）的轨次。
-- **本地收藏与历史缓存**：使用本地 SQLite（`data/viirs_app.db`）保存常用点位收藏与历史查询结果，支持一键粘贴 `"lat, lon"` 拆分、查看缓存结果、回填重查和一键导出 JSON。
+- **本地查询历史**：使用本地 SQLite（`data/viirs_app.db`）保存查询结果，可为每条历史记录设置名称和备注、查看缓存结果或回填重查；搜索半径支持 `0.5–100 km`。
 - **默认省流量 HTTP Range 分片读取（`range` 模式）**：通过 `range_reader.py`（`h5py` + HTTP `206 Partial Content`）按需仅读取目标点与周边搜索窗口对应的 HDF5 压缩 chunk，无需下载整轨大文件；在服务器不支持或分片失败时自动回退至整文件下载，页面也支持手动切换 `download` 并勾选本地缓存。
 - **本地小补丁缓存（`data/patch_cache/`）**：通过 `patch_cache.py` 自动将每轨读取到的局部小窗口（`I05` / `LUT` / `QF` / `UNC` / `lat` / `lon` / `zenith`）无损压缩保存为 `.npz`（约 `100–200 KB / 轨`）。重复查询同一区域、缩小搜索半径或调整异常值过滤参数重算多日平均时直接命中缓存（**0 流量、秒级完成**）；侧边栏提供缓存数量/大小显示与一键清理按钮（`DELETE /api/cache/patches`）。
 - **多日平均模式（单颗 VIIRS 卫星，最大 92 天）**：通过 `multiday.py` 将多日各轨次以最近邻像元（无插值平滑）对齐到固定 `375 m` 局部地理网格，逐日逐像元选取未异常轨次中的最低亮温，并内置**双层异常值剔除**（物理范围 `[-100, +60]°C` + `I05_quality_flags == 0` + 逐像元中位数/MAD 时序异常过滤；当某日最低轨次异常时自动回退至当日次低轨次）。结果同时展示中心像元多日均温、平均最低/最高像元及其精确坐标、2D 空间均温热力图及逐日异常剔除明细。
@@ -66,7 +66,7 @@ pytest -v
 ```text
 ├── app.py                # Flask 应用与 JSON API 路由
 ├── viirs_core.py         # NASA CMR 查询、配对、NetCDF-4 解析与多轨优选
-├── storage.py            # SQLite 收藏与历史记录持久化
+├── storage.py            # SQLite 查询历史持久化
 ├── templates/index.html  # 单页前端界面
 ├── static/style.css      # 界面样式
 ├── static/app.js         # 前端交互逻辑
@@ -82,4 +82,4 @@ pytest -v
 - `GET /api/health`：检查服务与 Earthdata 凭据配置状态（不返回密码）
 - `POST /api/query`：提交查询参数 `{ lat, lon, date, mode, satellites, max_zenith, window_radius_km, fetch_mode, keep_files }`（`satellites` 支持 `noaa20` / `noaa21` / `snpp` 多选数组）
 - `GET /api/history` / `GET /api/history/<id>` / `DELETE /api/history/<id>`：历史查询记录管理
-- `GET /api/favorites` / `POST /api/favorites` / `DELETE /api/favorites/<id>`：常用点位收藏管理
+- `PUT /api/history/<id>`：更新查询历史的名称与备注

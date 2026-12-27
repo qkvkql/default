@@ -1,4 +1,4 @@
-"""Local SQLite persistence for favorite locations and query history."""
+"""Local SQLite persistence for query history."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def _utc_now_iso() -> str:
 
 
 class LocalStorage:
-    """Thread-safe SQLite store for favorites and query history."""
+    """Thread-safe SQLite store for query history."""
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
@@ -28,18 +28,7 @@ class LocalStorage:
 
     def init_db(self) -> None:
         with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS favorites (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    name TEXT NOT NULL,
-                    lat REAL NOT NULL,
-                    lon REAL NOT NULL,
-                    note TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
+            conn.execute("DROP TABLE IF EXISTS favorites")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS query_history (
@@ -55,49 +44,19 @@ class LocalStorage:
                     status TEXT NOT NULL,
                     pass_count INTEGER NOT NULL DEFAULT 0,
                     summary TEXT NOT NULL DEFAULT '',
+                    name TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
                     result_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(query_history)")}
+            if "name" not in columns:
+                conn.execute("ALTER TABLE query_history ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+            if "note" not in columns:
+                conn.execute("ALTER TABLE query_history ADD COLUMN note TEXT NOT NULL DEFAULT ''")
             conn.commit()
-
-    # -------------------- Favorites --------------------
-
-    def list_favorites(self) -> list[dict[str, Any]]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT id, name, lat, lon, note, created_at "
-                "FROM favorites ORDER BY id DESC"
-            ).fetchall()
-        return [dict(row) for row in rows]
-
-    def add_favorite(
-        self, name: str, lat: float, lon: float, note: str = ""
-    ) -> dict[str, Any]:
-        created_at = _utc_now_iso()
-        with self._connect() as conn:
-            cur = conn.execute(
-                "INSERT INTO favorites (name, lat, lon, note, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (name.strip(), float(lat), float(lon), note.strip(), created_at),
-            )
-            conn.commit()
-            fav_id = cur.lastrowid
-        return {
-            "id": fav_id,
-            "name": name.strip(),
-            "lat": float(lat),
-            "lon": float(lon),
-            "note": note.strip(),
-            "created_at": created_at,
-        }
-
-    def delete_favorite(self, fav_id: int) -> bool:
-        with self._connect() as conn:
-            cur = conn.execute("DELETE FROM favorites WHERE id = ?", (fav_id,))
-            conn.commit()
-            return cur.rowcount > 0
 
     # -------------------- Query History --------------------
 
@@ -173,7 +132,7 @@ class LocalStorage:
                 """
                 SELECT id, lat, lon, target_date, mode, max_zenith,
                        source_used, recommended_bt_c, recommended_bt_k,
-                       status, pass_count, summary, created_at
+                       status, pass_count, summary, name, note, created_at
                 FROM query_history
                 ORDER BY id DESC
                 LIMIT ?
@@ -181,6 +140,15 @@ class LocalStorage:
                 (safe_limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def update_history_metadata(self, history_id: int, name: str, note: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE query_history SET name = ?, note = ? WHERE id = ?",
+                (name.strip(), note.strip(), history_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
 
     def get_history(self, history_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -213,10 +181,8 @@ class LocalStorage:
     def stats(self) -> dict[str, int]:
         with self._connect() as conn:
             h_cnt = int(conn.execute("SELECT COUNT(*) FROM query_history").fetchone()[0])
-            f_cnt = int(conn.execute("SELECT COUNT(*) FROM favorites").fetchone()[0])
         size_bytes = self.db_path.stat().st_size if self.db_path.is_file() else 0
         return {
             "history_count": h_cnt,
-            "favorites_count": f_cnt,
             "db_size_bytes": size_bytes,
         }

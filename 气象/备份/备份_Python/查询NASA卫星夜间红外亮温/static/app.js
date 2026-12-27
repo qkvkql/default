@@ -8,6 +8,7 @@
   let loadingStartMs = 0;
   let queryMode = "single"; // "single" | "multiday"
   let pollTimer = null;
+  let pinnedHeatmapCell = null;
 
   const SAT_LABELS = {
     noaa20: "NOAA-20",
@@ -670,6 +671,8 @@
     const container = $("mdHeatmapGrid");
     const legend = $("heatmapLegend");
     const tooltip = $("mdHeatmapTooltip");
+    pinnedHeatmapCell = null;
+    tooltip.classList.add("hidden");
     container.innerHTML = "";
 
     const rows = gridShape?.[0] || 0;
@@ -715,7 +718,7 @@
             div.classList.add("hm-center");
             div.textContent = "●";
           }
-          div.addEventListener("mouseenter", (ev) => {
+          const showInfo = (ev, pinned) => {
             const role = info.is_coldest
               ? " [平均最低]"
               : (info.is_warmest ? " [平均最高]" : (info.is_center ? " [中心]" : ""));
@@ -724,15 +727,24 @@
               `(${fmtNum(info.lat, 5)}, ${fmtNum(info.lon, 5)})\n` +
               `距中心 ${fmtNum(info.distance_km, 2)} km · 有效 ${info.valid_days} 天`;
             tooltip.classList.remove("hidden");
-            tooltip.style.left = `${ev.clientX + 12}px`;
-            tooltip.style.top = `${ev.clientY + 12}px`;
+            const left = Math.min(ev.clientX + 12, window.innerWidth - tooltip.offsetWidth - 12);
+            const top = Math.min(ev.clientY + 12, window.innerHeight - tooltip.offsetHeight - 12);
+            tooltip.style.left = `${Math.max(12, left)}px`;
+            tooltip.style.top = `${Math.max(12, top)}px`;
+            if (pinned) pinnedHeatmapCell = div;
+          };
+          div.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (pinnedHeatmapCell === div) {
+              pinnedHeatmapCell = null;
+              tooltip.classList.add("hidden");
+            } else showInfo(ev, true);
           });
-          div.addEventListener("mousemove", (ev) => {
-            tooltip.style.left = `${ev.clientX + 12}px`;
-            tooltip.style.top = `${ev.clientY + 12}px`;
+          div.addEventListener("mouseenter", (ev) => {
+            if (!pinnedHeatmapCell) showInfo(ev, false);
           });
           div.addEventListener("mouseleave", () => {
-            tooltip.classList.add("hidden");
+            if (!pinnedHeatmapCell) tooltip.classList.add("hidden");
           });
         }
         container.appendChild(div);
@@ -924,6 +936,10 @@
       showError("请输入有效的经纬度。", "参数错误");
       return;
     }
+    if (!Number.isFinite(windowRadiusKm) || windowRadiusKm < 0.5 || windowRadiusKm > 100) {
+      showError("搜索半径应在 0.5 到 100 km 之间。", "参数错误");
+      return;
+    }
     if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
       showError("请输入有效的开始日期与结束日期（YYYY-MM-DD）。", "日期格式错误");
       return;
@@ -1049,8 +1065,8 @@
       showError("最大 sensor_zenith 阈值应在 1° 到 80° 之间。", "参数错误");
       return;
     }
-    if (!Number.isFinite(windowRadiusKm) || windowRadiusKm < 0.5 || windowRadiusKm > 15) {
-      showError("搜索半径应在 0.5 到 15 km 之间。", "参数错误");
+    if (!Number.isFinite(windowRadiusKm) || windowRadiusKm < 0.5 || windowRadiusKm > 100) {
+      showError("搜索半径应在 0.5 到 100 km 之间。", "参数错误");
       return;
     }
 
@@ -1113,82 +1129,6 @@
     URL.revokeObjectURL(url);
   }
 
-  // -------------------- Favorites --------------------
-
-  async function loadFavorites() {
-    const list = $("favoritesList");
-    try {
-      const resp = await fetch("/api/favorites");
-      const items = await resp.json();
-      $("favCount").textContent = String(items.length);
-      if (!items.length) {
-        list.innerHTML = `<p class="empty-hint">暂无收藏点位，点击“收藏当前点位”保存。</p>`;
-        return;
-      }
-      list.innerHTML = "";
-      items.forEach((item) => {
-        const el = document.createElement("div");
-        el.className = "saved-item";
-        el.innerHTML = `
-          <div class="saved-item-top">
-            <div>
-              <div class="saved-item-title">${escapeHtml(item.name)}</div>
-              <div class="saved-item-meta">${fmtNum(item.lat, 4)}, ${fmtNum(item.lon, 4)}</div>
-            </div>
-            <button type="button" class="icon-del" title="删除收藏">×</button>
-          </div>
-          ${item.note ? `<div class="saved-item-note">${escapeHtml(item.note)}</div>` : ""}
-        `;
-
-        const fill = () => {
-          $("inputLat").value = item.lat;
-          $("inputLon").value = item.lon;
-          $("coordPaste").value = `${item.lat}, ${item.lon}`;
-        };
-        el.querySelector(".saved-item-title").addEventListener("click", fill);
-        el.querySelector(".saved-item-meta").addEventListener("click", fill);
-        el.querySelector(".icon-del").addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          await fetch(`/api/favorites/${item.id}`, { method: "DELETE" });
-          await loadFavorites();
-        });
-        list.appendChild(el);
-      });
-    } catch {
-      list.innerHTML = `<p class="empty-hint">收藏加载失败。</p>`;
-    }
-  }
-
-  async function saveFavorite() {
-    const name = $("favName").value.trim();
-    const note = $("favNote").value.trim();
-    const lat = Number($("inputLat").value);
-    const lon = Number($("inputLon").value);
-    if (!name) {
-      showError("请填写点位名称。", "收藏失败");
-      return;
-    }
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-      showError("请先填写有效的经纬度。", "收藏失败");
-      return;
-    }
-    const resp = await fetch("/api/favorites", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, lat, lon, note }),
-    });
-    const payload = await resp.json();
-    if (!resp.ok || payload.error) {
-      showError(payload.error || "保存收藏失败", "收藏失败");
-      return;
-    }
-    clearError();
-    $("favName").value = "";
-    $("favNote").value = "";
-    $("favInlineBox").classList.add("hidden");
-    await loadFavorites();
-  }
-
   // -------------------- History --------------------
 
   async function loadHistory() {
@@ -1215,17 +1155,40 @@
         el.innerHTML = `
           <div class="saved-item-top">
             <div>
-              <div class="saved-item-title">${escapeHtml(item.target_date)} · ${fmtNum(item.lat, 3)}, ${fmtNum(item.lon, 3)}</div>
+              <div class="saved-item-title">${escapeHtml(item.name || item.target_date)}</div>
+              <div class="saved-item-coordinate">${fmtNum(item.lat, 3)}, ${fmtNum(item.lon, 3)}</div>
               <div class="saved-item-meta">${escapeHtml(item.source_used || item.mode)} · ${item.pass_count} 轨</div>
             </div>
             <span class="badge ${statusCls}">${escapeHtml(btText)}</span>
           </div>
+          ${item.note ? `<div class="saved-item-note">${escapeHtml(item.note)}</div>` : ""}
           <div class="saved-item-actions">
+            <button type="button" class="btn-link act-edit">命名/备注</button>
             <button type="button" class="btn-link act-view">查看缓存结果</button>
             <button type="button" class="btn-link act-refill">回填重查</button>
             <button type="button" class="icon-del act-del" style="margin-left:auto;" title="删除记录">×</button>
           </div>
+          <div class="history-editor hidden">
+            <input class="history-name" type="text" maxlength="120" placeholder="这次查询的名称" value="${escapeHtml(item.name || "")}" />
+            <textarea class="history-note" rows="2" maxlength="2000" placeholder="备注">${escapeHtml(item.note || "")}</textarea>
+            <button type="button" class="btn btn-secondary btn-sm act-save-meta">保存名称和备注</button>
+          </div>
         `;
+
+        el.querySelector(".act-edit").addEventListener("click", () => {
+          el.querySelector(".history-editor").classList.toggle("hidden");
+        });
+        el.querySelector(".act-save-meta").addEventListener("click", async () => {
+          const response = await fetch(`/api/history/${item.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: el.querySelector(".history-name").value,
+              note: el.querySelector(".history-note").value,
+            }),
+          });
+          if (response.ok) await loadHistory();
+        });
 
         el.querySelector(".act-view").addEventListener("click", async () => {
           const r = await fetch(`/api/history/${item.id}`);
@@ -1327,14 +1290,14 @@
     });
     $("btnRefreshHistory").addEventListener("click", loadHistory);
     $("btnClearPatchCache").addEventListener("click", async () => {
-      if (!confirm("确定要清理本地小补丁缓存吗？（不影响历史结果和收藏点位；清理后下次多日查询将重新拉取）")) return;
+      if (!confirm("确定要清理本地小补丁缓存吗？（不影响历史结果；清理后下次多日查询将重新拉取）")) return;
       const r = await fetch("/api/cache/patches", { method: "DELETE" });
       if (r.ok) {
         await checkHealth();
       }
     });
     $("btnClearHistory").addEventListener("click", async () => {
-      if (!confirm("确定要清空全部查询历史记录吗？（收藏的点位不会被删除）")) return;
+      if (!confirm("确定要清空全部查询历史记录吗？")) return;
       const r = await fetch("/api/history", { method: "DELETE" });
       if (r.ok) {
         await loadHistory();
@@ -1342,13 +1305,12 @@
       }
     });
 
-    $("btnSaveFavToggle").addEventListener("click", () => {
-      $("favInlineBox").classList.toggle("hidden");
+    document.addEventListener("click", (ev) => {
+      if (pinnedHeatmapCell && !ev.target.closest(".hm-cell") && !ev.target.closest(".heatmap-tooltip")) {
+        pinnedHeatmapCell = null;
+        $("mdHeatmapTooltip").classList.add("hidden");
+      }
     });
-    $("btnCancelFav").addEventListener("click", () => {
-      $("favInlineBox").classList.add("hidden");
-    });
-    $("btnConfirmFav").addEventListener("click", saveFavorite);
 
     $("btnToggleAllSats").addEventListener("click", () => {
       const boxes = Array.from(document.querySelectorAll('input[name="satellite"]'));
@@ -1375,7 +1337,6 @@
     });
 
     checkHealth();
-    loadFavorites();
     loadHistory();
   });
 })();

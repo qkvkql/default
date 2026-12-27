@@ -106,7 +106,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "credential_source": cred["source"],
                 "db_size_bytes": db_stats["db_size_bytes"],
                 "history_count": db_stats["history_count"],
-                "favorites_count": db_stats["favorites_count"],
                 "patch_cache_count": pc_stats["patch_cache_count"],
                 "patch_cache_size_bytes": pc_stats["patch_cache_size_bytes"],
             }
@@ -193,8 +192,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             window_radius_km = float(payload.get("window_radius_km", 2.5))
         except (TypeError, ValueError):
             return jsonify({"error": "window_radius_km 必须是有效数字。"}), 400
-        if not (0.5 <= window_radius_km <= 15.0):
-            return jsonify({"error": "搜索半径 window_radius_km 必须在 0.5 到 15 km 之间。"}), 400
+        if not (0.5 <= window_radius_km <= 100.0):
+            return jsonify({"error": "搜索半径 window_radius_km 必须在 0.5 到 100 km 之间。"}), 400
 
         try:
             service: VIIRSQueryService = app.extensions["viirs_service"]
@@ -306,8 +305,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             window_radius_km = float(payload.get("window_radius_km", 2.5))
         except (TypeError, ValueError):
             return jsonify({"error": "window_radius_km 必须是有效数字。"}), 400
-        if not (0.5 <= window_radius_km <= 15.0):
-            return jsonify({"error": "搜索半径 window_radius_km 必须在 0.5 到 15 km 之间。"}), 400
+        if not (0.5 <= window_radius_km <= 100.0):
+            return jsonify({"error": "搜索半径 window_radius_km 必须在 0.5 到 100 km 之间。"}), 400
 
         keep_files = bool(payload.get("keep_files", False))
         fetch_mode = str(payload.get("fetch_mode", "range")).strip().lower()
@@ -460,6 +459,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return jsonify({"error": "历史记录不存在。"}), 404
         return jsonify(record)
 
+    @app.put("/api/history/<int:history_id>")
+    def api_update_history(history_id: int):
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", ""))[:120]
+        note = str(payload.get("note", ""))[:2000]
+        store: LocalStorage = app.extensions["storage"]
+        if not store.update_history_metadata(history_id, name, note):
+            return jsonify({"error": "历史记录不存在。"}), 404
+        return jsonify({"updated": True, "id": history_id, "name": name.strip(), "note": note.strip()})
+
     @app.delete("/api/history/<int:history_id>")
     def api_delete_history(history_id: int):
         store: LocalStorage = app.extensions["storage"]
@@ -479,40 +488,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 **store.stats(),
             }
         )
-
-    # -------------------- API: Favorites --------------------
-
-    @app.get("/api/favorites")
-    def api_list_favorites():
-        store: LocalStorage = app.extensions["storage"]
-        return jsonify(store.list_favorites())
-
-    @app.post("/api/favorites")
-    def api_add_favorite():
-        payload = request.get_json(silent=True) or {}
-        name = str(payload.get("name", "")).strip()
-        note = str(payload.get("note", "")).strip()
-        if not name:
-            return jsonify({"error": "点位名称不能为空。"}), 400
-        try:
-            lat = float(payload["lat"])
-            lon = float(payload["lon"])
-        except (KeyError, TypeError, ValueError):
-            return jsonify({"error": "经纬度无效。"}), 400
-        if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
-            return jsonify({"error": "经纬度超出合法范围。"}), 400
-
-        store: LocalStorage = app.extensions["storage"]
-        fav = store.add_favorite(name=name, lat=lat, lon=lon, note=note)
-        return jsonify(fav), 201
-
-    @app.delete("/api/favorites/<int:fav_id>")
-    def api_delete_favorite(fav_id: int):
-        store: LocalStorage = app.extensions["storage"]
-        deleted = store.delete_favorite(fav_id)
-        if not deleted:
-            return jsonify({"error": "收藏点位不存在。"}), 404
-        return jsonify({"deleted": True, "id": fav_id})
 
     return app
 
