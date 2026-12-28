@@ -13,6 +13,9 @@
   let selectedHeatmapCell = null;
   let heatmapViewStack = [];
   let heatmapDrilldownPending = false;
+  let coordinateMatchFocus = null;
+  let heatmapAnnotations = [];
+  let annotationRenderToken = 0;
 
   const SAT_LABELS = {
     noaa20: "NOAA-20",
@@ -731,6 +734,7 @@
     pinnedHeatmapCell = null;
     selectedHeatmapCell = null;
     tooltip.classList.add("hidden");
+    tooltip.classList.remove("coordinate-match-tooltip");
     container.innerHTML = "";
 
     const rows = gridShape?.[0] || 0;
@@ -747,6 +751,7 @@
     legend.innerHTML = `<span>${fmtNum(minVal, 1)}°C</span><span class="hm-legend-bar"></span><span>${fmtNum(maxVal, 1)}°C</span>`;
 
     const cellMap = new Map();
+    const elementMap = new Map();
     cells.forEach((c) => cellMap.set(`${c.row},${c.col}`, c));
     const nativePixelSpacing = Number(currentResult?.grid_spacing_km || 0) <= 0.3751;
     const isDetailView = nativePixelSpacing && rows * cols <= 100 * 100;
@@ -761,6 +766,7 @@
         div.style.width = `${px}px`;
         div.style.height = `${px}px`;
         const info = cellMap.get(`${r},${c}`);
+        if (info) div._heatmapInfo = info;
         if (!info) {
           div.className = "hm-cell hm-outside";
         } else if (info.mean_bt_c === null || info.mean_bt_c === undefined) {
@@ -780,20 +786,35 @@
             div.textContent = "●";
           }
           const showInfo = (ev, pinned) => {
+            const annotationNames = div._heatmapAnnotations || [];
             const role = info.is_coldest
               ? " [平均最低]"
               : (info.is_warmest ? " [平均最高]" : (info.is_center ? " [中心]" : ""));
-            tooltip.innerHTML = `<div class="heatmap-tooltip-text">${escapeHtml(
+            const details = escapeHtml(
               `${fmtNum(info.mean_bt_c, 2)}°C${role}\n` +
               `(${fmtNum(info.lat, 5)}, ${fmtNum(info.lon, 5)})\n` +
               `距中心 ${fmtNum(info.distance_km, 2)} km · 有效 ${info.valid_days} 天\n` +
               `网格点多日均温 · 间距 ${fmtNum(currentResult?.grid_spacing_km, 3)} km`
-            )}</div>${canZoom ? `<button type="button" class="btn-link heatmap-zoom-btn">查看此处细节</button>` : ""}`;
+            );
+            tooltip.classList.toggle("heatmap-annotation-tooltip", annotationNames.length > 0);
+            tooltip.innerHTML = `${annotationNames.length ? `<div class="annotation-tooltip-name">${annotationNames.map((a) => escapeHtml(a.name)).join("<br>")}</div>` : ""}<div class="heatmap-tooltip-text">${details}</div>${canZoom ? `<button type="button" class="btn-link heatmap-zoom-btn">查看此处细节</button>` : ""}`;
             tooltip.classList.remove("hidden");
-            const left = Math.min(ev.clientX + 12, window.innerWidth - tooltip.offsetWidth - 12);
-            const top = Math.min(ev.clientY + 12, window.innerHeight - tooltip.offsetHeight - 12);
-            tooltip.style.left = `${Math.max(12, left)}px`;
-            tooltip.style.top = `${Math.max(12, top)}px`;
+            if (annotationNames.length) {
+              const rect = div.getBoundingClientRect();
+              const left = Math.max(12, Math.min(rect.left + rect.width / 2 - tooltip.offsetWidth / 2, window.innerWidth - tooltip.offsetWidth - 12));
+              let top = rect.top - tooltip.offsetHeight - 17;
+              tooltip.classList.toggle("annotation-tooltip-arrow-top", top < 12);
+              if (top < 12) top = Math.min(window.innerHeight - tooltip.offsetHeight - 12, rect.bottom + 17);
+              tooltip.style.left = `${left}px`;
+              tooltip.style.top = `${Math.max(12, top)}px`;
+              tooltip.style.setProperty("--annotation-tip-x", `${Math.max(18, Math.min(tooltip.offsetWidth - 18, rect.left + rect.width / 2 - left))}px`);
+            } else {
+              tooltip.classList.remove("annotation-tooltip-arrow-top");
+              const left = Math.min(ev.clientX + 12, window.innerWidth - tooltip.offsetWidth - 12);
+              const top = Math.min(ev.clientY + 12, window.innerHeight - tooltip.offsetHeight - 12);
+              tooltip.style.left = `${Math.max(12, left)}px`;
+              tooltip.style.top = `${Math.max(12, top)}px`;
+            }
             if (pinned) pinnedHeatmapCell = div;
           };
           div.addEventListener("click", (ev) => {
@@ -803,6 +824,7 @@
               selectedHeatmapCell = null;
               tooltip.classList.add("hidden");
             } else {
+              tooltip.classList.remove("coordinate-match-tooltip");
               selectedHeatmapCell = info;
               showInfo(ev, true);
               const zoomButton = tooltip.querySelector(".heatmap-zoom-btn");
@@ -820,9 +842,218 @@
           });
         }
         container.appendChild(div);
+        if (info) elementMap.set(`${r},${c}`, div);
+      }
+    }
+    if (coordinateMatchFocus) {
+      let matchInfo = null;
+      let matchElement = null;
+      let best = Infinity;
+      for (const info of cells) {
+        const dy = (Number(info.lat) - coordinateMatchFocus.pixelLat) * 111.32;
+        const dx = (((Number(info.lon) - coordinateMatchFocus.pixelLon + 540) % 360) - 180) * 111.32 * Math.cos(coordinateMatchFocus.pixelLat * Math.PI / 180);
+        const d2 = dx * dx + dy * dy;
+        if (d2 < best) {
+          best = d2;
+          matchInfo = info;
+          matchElement = elementMap.get(`${info.row},${info.col}`);
+        }
+      }
+      if (matchInfo && matchElement && best < 0.02) {
+        matchElement.classList.add("hm-coordinate-match");
+        matchElement.textContent = "⌖";
+        const rect = matchElement.getBoundingClientRect();
+        tooltip.innerHTML = `<div class="coordinate-match-heading">坐标匹配像元</div><div class="heatmap-tooltip-text">输入坐标：(${fmtNum(coordinateMatchFocus.inputLat, 6)}, ${fmtNum(coordinateMatchFocus.inputLon, 6)})\n像元中心：(${fmtNum(matchInfo.lat, 5)}, ${fmtNum(matchInfo.lon, 5)})\n偏移：${fmtNum(Math.sqrt(best), 3)} km\n多日平均亮温：${fmtNum(matchInfo.mean_bt_c, 2)}°C\n有效天数：${matchInfo.valid_days}/${currentResult?.query?.total_days ?? "--"} 天</div>`;
+        tooltip.classList.add("coordinate-match-tooltip");
+        tooltip.classList.remove("hidden");
+        tooltip.style.left = `${Math.max(12, Math.min(rect.left + rect.width + 12, window.innerWidth - tooltip.offsetWidth - 12))}px`;
+        tooltip.style.top = `${Math.max(12, Math.min(rect.top, window.innerHeight - tooltip.offsetHeight - 12))}px`;
+        pinnedHeatmapCell = matchElement;
+        selectedHeatmapCell = matchInfo;
       }
     }
     updateHeatmapNavigation();
+    const annotationToken = ++annotationRenderToken;
+    void loadAnnotations(annotationToken);
+  }
+
+  function renderAnnotationList(items) {
+    const list = $("annotationsList");
+    if (!list) return;
+    if (!items.length) {
+      list.innerHTML = `<p class="empty-hint">暂无坐标注释。</p>`;
+      return;
+    }
+    list.innerHTML = "";
+    for (const item of items) {
+      const el = document.createElement("div");
+      el.className = "annotation-item";
+      el.innerHTML = `
+        <div class="annotation-item-top"><div><div class="annotation-item-name">${escapeHtml(item.name)}</div><div class="annotation-item-coordinate">${Number(item.lat).toFixed(6)}, ${Number(item.lon).toFixed(6)}</div></div>
+        <div class="annotation-item-actions"><button type="button" class="btn-link annotation-edit">编辑</button><button type="button" class="btn-link btn-link-danger annotation-delete">删除</button></div></div>
+        <div class="annotation-editor hidden"><input class="annotation-edit-name" type="text" maxlength="120" value="${escapeHtml(item.name)}" /><input class="annotation-edit-coord" type="text" value="${Number(item.lat)}, ${Number(item.lon)}" /><div class="annotation-editor-actions"><button type="button" class="btn btn-secondary btn-sm annotation-save">保存</button><button type="button" class="btn-link annotation-cancel">取消</button></div></div>`;
+      el.querySelector(".annotation-edit").addEventListener("click", () => el.querySelector(".annotation-editor").classList.toggle("hidden"));
+      el.querySelector(".annotation-cancel").addEventListener("click", () => el.querySelector(".annotation-editor").classList.add("hidden"));
+      el.querySelector(".annotation-save").addEventListener("click", async () => {
+        const name = el.querySelector(".annotation-edit-name").value.trim();
+        const coord = parseCoordPair(el.querySelector(".annotation-edit-coord").value);
+        if (!name || !coord) {
+          showError("请填写名称和有效的“纬度, 经度”坐标。", "注释信息无效");
+          return;
+        }
+        const response = await fetch(`/api/annotations/${item.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, ...coord }) });
+        const result = await response.json();
+        if (!response.ok) return showError(result.error || "保存注释失败。", "注释保存失败");
+        clearError();
+        await reloadAnnotationsAndHeatmap();
+      });
+      el.querySelector(".annotation-delete").addEventListener("click", async () => {
+        const response = await fetch(`/api/annotations/${item.id}`, { method: "DELETE" });
+        if (response.ok) await reloadAnnotationsAndHeatmap();
+      });
+      list.appendChild(el);
+    }
+  }
+
+  async function loadAnnotations(renderToken = null) {
+    try {
+      const response = await fetch("/api/annotations", { cache: "no-store" });
+      if (!response.ok) return;
+      const items = await response.json();
+      heatmapAnnotations = Array.isArray(items) ? items : [];
+      renderAnnotationList(heatmapAnnotations);
+      if (renderToken !== null && renderToken === annotationRenderToken && currentResult?.query_type === "multiday") {
+        applyHeatmapAnnotations(heatmapAnnotations, renderToken);
+      }
+    } catch {
+      // Keep the already rendered heatmap usable if local annotation loading fails.
+    }
+  }
+
+  async function reloadAnnotationsAndHeatmap() {
+    await loadAnnotations();
+    if (currentResult?.query_type === "multiday") {
+      renderHeatmap(currentResult.grid_shape, currentResult.grid_cells);
+    }
+  }
+
+  async function addHeatmapAnnotation() {
+    const name = $("annotationName").value.trim();
+    const coord = parseCoordPair($("annotationCoord").value);
+    if (!name || !coord) {
+      showError("请填写注释名称和有效的“纬度, 经度”坐标。", "注释信息无效");
+      return;
+    }
+    const response = await fetch("/api/annotations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, ...coord }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      showError(result.error || "添加注释失败。", "注释添加失败");
+      return;
+    }
+    clearError();
+    $("annotationName").value = "";
+    $("annotationCoord").value = "";
+    await reloadAnnotationsAndHeatmap();
+  }
+
+  function applyHeatmapAnnotations(items, renderToken) {
+    if (renderToken !== annotationRenderToken) return;
+    const grid = $("mdHeatmapGrid");
+    const cells = Array.from(grid.querySelectorAll(".hm-cell:not(.hm-outside)"));
+    const q = currentResult?.query || {};
+    const spacing = Number(currentResult?.grid_spacing_km || 0.375);
+    for (const annotation of items) {
+      if (haversineKm(Number(q.lat), Number(q.lon), Number(annotation.lat), Number(annotation.lon)) > Number(q.window_radius_km || 0) + 1e-6) continue;
+      let nearest = null;
+      let nearestDistance = Infinity;
+      for (const div of cells) {
+        const info = div._heatmapInfo;
+        if (!info) continue;
+        const dy = (Number(info.lat) - Number(annotation.lat)) * 111.32;
+        const dx = (((Number(info.lon) - Number(annotation.lon) + 540) % 360) - 180) * 111.32 * Math.cos(Number(annotation.lat) * Math.PI / 180);
+        const dist = Math.hypot(dx, dy);
+        if (dist < nearestDistance) {
+          nearest = { div, info };
+          nearestDistance = dist;
+        }
+      }
+      if (!nearest || nearestDistance > spacing * 0.9) continue;
+      nearest.div.classList.add("hm-annotated");
+      if (!nearest.div._heatmapAnnotations) nearest.div._heatmapAnnotations = [];
+      nearest.div._heatmapAnnotations.push(annotation);
+      let marks = nearest.div.querySelector(".hm-annotation-marks");
+      if (!marks) {
+        marks = document.createElement("span");
+        marks.className = "hm-annotation-marks";
+        nearest.div.appendChild(marks);
+      }
+      const mark = document.createElement("span");
+      mark.textContent = "◆";
+      mark.title = annotation.name;
+      marks.appendChild(mark);
+    }
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    return 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
+  }
+
+  function matchCoordinateToPixel() {
+    const parsed = parseCoordPair($("heatmapMatchCoord").value);
+    if (!parsed) {
+      showError("请输入有效坐标，格式为“纬度, 经度”。", "坐标格式错误");
+      return;
+    }
+    const base = heatmapViewStack.length ? heatmapViewStack[0] : currentResult;
+    const q = base?.query;
+    if (base?.query_type !== "multiday" || !q) {
+      showError("请先打开一条多日平均查询结果，再进行坐标匹配。", "没有可匹配的查询");
+      return;
+    }
+    const distance = haversineKm(Number(q.lat), Number(q.lon), parsed.lat, parsed.lon);
+    const radius = Number(q.window_radius_km || 0);
+    if (distance > radius + 1e-6) {
+      showError(`输入坐标距查询中心 ${fmtNum(distance, 2)} km，超出当前搜索半径 ${fmtNum(radius, 2)} km。`, "坐标超出搜索范围");
+      return;
+    }
+    const kmLat = 111.32;
+    const kmLon = kmLat * Math.max(0.05, Math.cos(Number(q.lat) * Math.PI / 180));
+    const dLatKm = (parsed.lat - Number(q.lat)) * kmLat;
+    const dLon = ((parsed.lon - Number(q.lon) + 540) % 360) - 180;
+    const dLonKm = dLon * kmLon;
+    const pixelStep = 0.375;
+    const pixelX = Math.round(dLonKm / pixelStep) * pixelStep;
+    const pixelY = Math.round(dLatKm / pixelStep) * pixelStep;
+    const pixelLat = Number(q.lat) + pixelY / kmLat;
+    const pixelLon = ((Number(q.lon) + pixelX / kmLon + 540) % 360) - 180;
+
+    coordinateMatchFocus = { inputLat: parsed.lat, inputLon: parsed.lon, pixelLat, pixelLon };
+    $("inputLat").value = pixelLat;
+    $("inputLon").value = pixelLon;
+    $("coordPaste").value = `${pixelLat}, ${pixelLon}`;
+    $("inputRadius").value = 0.5;
+    $("inputStartDate").value = q.start_date;
+    $("inputEndDate").value = q.end_date;
+    $("selectModeMulti").value = q.mode || "auto";
+    setSelectedSatellites([base.satellite || q.satellite || "noaa20"]);
+    $("checkMultiZenithFilter").checked = q.max_zenith !== null && q.max_zenith !== undefined;
+    if (q.max_zenith !== null && q.max_zenith !== undefined) $("inputZenith").value = q.max_zenith;
+    $("checkFilterBadQf").checked = q.filter_bad_qf ?? true;
+    $("checkTemporalFilter").checked = q.enable_temporal_filter ?? true;
+    $("inputMinBtC").value = q.min_bt_c ?? -100;
+    $("inputMaxBtC").value = q.max_bt_c ?? 60;
+    $("inputMadZ").value = q.mad_z_threshold ?? 3.5;
+    $("inputMinDevK").value = q.min_deviation_k ?? 20;
+    heatmapDrilldownPending = true;
+    runMultidayQuery();
   }
 
   function updateHeatmapNavigation() {
@@ -887,8 +1118,167 @@
     return `<p><strong>${label} 剔除 (${rej.length}):</strong><br/>${items.map((x) => `• ${escapeHtml(x)}`).join("<br/>")}</p>`;
   }
 
+  function exportCurrentHeatmapHtml(data = currentResult, exportContext = null) {
+    if (data?.query_type !== "multiday" || !Array.isArray(data.grid_cells) || !data.grid_cells.length) {
+      showError("当前没有可导出的多日平均亮温分布图。", "无法导出");
+      return;
+    }
+    const payload = {
+      shape: data.grid_shape || [],
+      cells: data.grid_cells,
+      query: data.query || {},
+      satellite: data.satellite || null,
+      satellite_label: data.satellite_label || null,
+      source_used: data.source_used || null,
+      products_used: data.products_used || {},
+      summary_message: data.summary_message || "",
+      grid_spacing_km: data.grid_spacing_km,
+      extrema_grid_spacing_km: data.extrema_grid_spacing_km,
+      extrema_grid_cell_count: data.extrema_grid_cell_count,
+      center: data.center || null,
+      coldest_mean: data.coldest_mean || null,
+      warmest_mean: data.warmest_mean || null,
+      traffic: data.traffic || null,
+      warnings: data.warnings || [],
+      annotations: heatmapAnnotations,
+      queried_at_utc: data.queried_at_utc || null,
+      exported_at: new Date().toISOString(),
+      export_context: exportContext,
+    };
+    const packed = JSON.stringify(payload).replace(/[<>&\u2028\u2029]/g, (ch) => ({
+      "<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029",
+    })[ch]);
+    const html = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多日平均亮温分布图</title><style>
+:root{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f4f7fb}*{box-sizing:border-box}body{margin:0;padding:24px}.page{max-width:1500px;margin:auto}.panel{background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:18px 20px;margin-bottom:16px;box-shadow:0 4px 16px #1e3a5f0d}h1{font-size:22px;margin:0 0 8px}.sub{color:#64748b;font-size:13px;line-height:1.6}.summary{font-size:14px;color:#334155;margin:12px 0}.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px;font-size:13px}.meta b{color:#475569}.legend{display:flex;align-items:center;gap:9px;font:12px ui-monospace,monospace;color:#64748b;margin-top:14px}.bar{width:160px;height:11px;border-radius:9px;background:linear-gradient(90deg,#1d4ed8,#06b6d4,#fde047,#f97316,#b91c1c)}.map-scroll{overflow:auto;padding:6px 0 12px}.grid{display:grid;gap:2px;width:max-content;background:#f1f5f9;border:1px solid #dbe3ef;border-radius:8px;padding:6px}.cell{display:grid;place-items:center;flex:none;border-radius:3px;font:700 11px ui-monospace,monospace;color:#fff;text-shadow:0 1px 2px #0009;cursor:pointer;user-select:none}.outside{background:transparent;cursor:default}.nodata{background:#e2e8f0;color:#64748b;text-shadow:none;cursor:default}.center{outline:2px solid #0f172a;outline-offset:-1px}.cold{outline:2px solid #2563eb;outline-offset:-1px}.warm{outline:2px solid #dc2626;outline-offset:-1px}.tooltip{position:fixed;z-index:5;max-width:min(340px,calc(100vw - 24px));padding:9px 12px;border-radius:8px;background:#0f2537;color:#f8fafc;box-shadow:0 8px 22px #0f172a40;white-space:pre-line;font:12px ui-monospace,monospace;user-select:text;pointer-events:none}.tooltip.hidden{display:none}.key{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#475569;margin-top:10px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;border:2px solid;margin-right:4px;vertical-align:-1px}.params summary{cursor:pointer;font-weight:700}.params pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border-radius:8px;padding:12px;font-size:12px;color:#334155}.footer{font-size:11px;color:#94a3b8;margin:12px 2px}@media(max-width:640px){body{padding:12px}.panel{padding:14px}.cell{font-size:9px}}
+</style></head><body><main class="page"><section class="panel"><h1>多日平均亮温分布图</h1><div class="sub" id="subtitle"></div><p class="summary" id="summary"></p><div class="meta" id="meta"></div><div class="legend"><span id="min"></span><span class="bar"></span><span id="max"></span></div><div class="key"><span>● 查询中心</span><span>▼ 平均最低</span><span>▲ 平均最高</span><span>悬停查看；点击固定信息卡，再点击其他像元切换；点击空白处关闭。</span></div></section><section class="panel"><div class="map-scroll"><div class="grid" id="grid"></div></div></section><section class="panel params"><details><summary>查看完整查询参数和附加信息</summary><pre id="parameters"></pre></details><div class="footer" id="footer"></div></section></main><div class="tooltip hidden" id="tooltip"></div>
+<script>const D=${packed};const G=document.getElementById("grid"),T=document.getElementById("tooltip");const rows=Number(D.shape[0]||0),cols=Number(D.shape[1]||0),map=new Map(D.cells.map(c=>[c.row+","+c.col,c]));const values=D.cells.map(c=>Number(c.mean_bt_c)).filter(Number.isFinite);const lo=values.length?Math.min(...values):-50,hi=values.length?Math.max(...values):-20;document.getElementById("min").textContent=lo.toFixed(1)+"°C";document.getElementById("max").textContent=hi.toFixed(1)+"°C";const size=cols>35?12:(cols>23?18:26);G.style.gridTemplateColumns="repeat("+cols+","+size+"px)";for(const [label,value] of [["卫星",D.satellite_label||D.satellite||"--"],["日期范围",(D.query.start_date||"--")+" ~ "+(D.query.end_date||"--")],["搜索中心",Number(D.query.lat).toFixed(5)+", "+Number(D.query.lon).toFixed(5)],["搜索半径",(D.query.window_radius_km??"--")+" km"],["当前层级网格",D.shape.join(" × ")+" · 间距 "+(D.grid_spacing_km??"--")+" km"],["极值计算网格",(D.extrema_grid_spacing_km??D.grid_spacing_km??"--")+" km · "+(D.extrema_grid_cell_count??D.cells.length)+" 格"],["数据源",D.source_used||"--"],["查询时间",D.queried_at_utc||"--"]]){const e=document.createElement("div");e.innerHTML="<b></b> ";e.firstChild.textContent=label+":";e.append(document.createTextNode(" "+value));document.getElementById("meta").append(e)}document.getElementById("summary").textContent=D.summary_message;document.getElementById("subtitle").textContent=D.export_context?"目标坐标已吸附到最近的 375 米像元；图中仅显示目标搜索半径内、以该像元为中心的最终层级网格。悬停查看，点击固定信息卡。":"颜色表示当前显示层级各网格点的多日平均亮温。此文件可离线打开；未包含逐日明细和原始卫星数据。";document.getElementById("parameters").textContent=JSON.stringify({query:D.query,export_context:D.export_context,satellite:D.satellite,satellite_label:D.satellite_label,source_used:D.source_used,products_used:D.products_used,grid_shape:D.shape,grid_spacing_km:D.grid_spacing_km,extrema_grid_spacing_km:D.extrema_grid_spacing_km,extrema_grid_cell_count:D.extrema_grid_cell_count,center:D.center,coldest_mean:D.coldest_mean,warmest_mean:D.warmest_mean,traffic:D.traffic,warnings:D.warnings,queried_at_utc:D.queried_at_utc,exported_at:D.exported_at},null,2);document.getElementById("footer").textContent="导出时间："+D.exported_at+" · 独立 HTML 文件";function color(v){const stops=[[0,[29,78,216]],[.3,[6,182,212]],[.58,[253,224,71]],[.82,[249,115,22]],[1,[185,28,28]]];const t=Math.max(0,Math.min(1,(v-lo)/Math.max(.01,hi-lo)));for(let i=0;i<stops.length-1;i++){const[a,c]=stops[i], [b,d]=stops[i+1];if(t>=a&&t<=b){const f=(t-a)/(b-a);return"rgb("+c.map((x,j)=>Math.round(x+(d[j]-x)*f)).join(",")+")"}}return"#b91c1c"}let pinned=null;function hide(){pinned=null;T.classList.add("hidden")}function show(el,c,ev,fix){const role=c.is_coldest?" [平均最低]":c.is_warmest?" [平均最高]":c.is_center?" [中心]":"";T.textContent=Number(c.mean_bt_c).toFixed(2)+"°C"+role+"\\n("+Number(c.lat).toFixed(5)+", "+Number(c.lon).toFixed(5)+")\\n距中心 "+Number(c.distance_km).toFixed(2)+" km · 有效 "+c.valid_days+" 天\\n当前层级网格点均温 · 间距 "+D.grid_spacing_km+" km";T.classList.remove("hidden");const r=el.getBoundingClientRect(),x=ev?ev.clientX+12:r.right+12,y=ev?ev.clientY+12:r.top;T.style.left=Math.max(12,Math.min(x,innerWidth-T.offsetWidth-12))+"px";T.style.top=Math.max(12,Math.min(y,innerHeight-T.offsetHeight-12))+"px";if(fix)pinned=el}for(let r=rows-1;r>=0;r--){for(let c=0;c<cols;c++){const info=map.get(r+","+c),el=document.createElement("div");el.className="cell";el.style.width=size+"px";el.style.height=size+"px";if(!info)el.classList.add("outside");else if(info.mean_bt_c==null){el.classList.add("nodata");el.textContent="·"}else{el.style.background=color(Number(info.mean_bt_c));if(info.is_coldest){el.classList.add("cold");el.textContent="▼"}else if(info.is_warmest){el.classList.add("warm");el.textContent="▲"}else if(info.is_center){el.classList.add("center");el.textContent="●"}el.addEventListener("mouseenter",ev=>{if(!pinned)show(el,info,ev,false)});el.addEventListener("mouseleave",()=>{if(!pinned)T.classList.add("hidden")});el.addEventListener("click",ev=>{ev.stopPropagation();if(pinned===el)hide();else show(el,info,ev,true)})}G.append(el)}}document.addEventListener("click",ev=>{if(pinned&&!ev.target.closest(".cell")&&!ev.target.closest(".tooltip"))hide()});</script></body></html>`;
+    const annotationAssets = `<style>.cell.ann-cell{position:relative;z-index:2;outline:3px solid #a21caf;outline-offset:1px;box-shadow:0 0 0 3px #f5d0fe,0 0 12px #a21caf99}.ann-mark{position:absolute;right:-5px;top:-6px;color:#701a75;font-size:9px;text-shadow:0 0 3px #fff;pointer-events:none}.ann-card{position:fixed;z-index:20;width:min(270px,calc(100vw - 24px));padding:10px 28px 11px 12px;border:2px solid #9333a6;border-radius:11px;background:#fff8ff;color:#3b1643;box-shadow:0 8px 24px #581c5c47;font:11.5px/1.55 ui-monospace,monospace;white-space:pre-line}.ann-card:after{content:"";position:absolute;left:var(--arrow-x,50%);bottom:-13px;transform:translateX(-50%);border-left:12px solid transparent;border-right:12px solid transparent;border-top:12px solid #9333a6}.ann-name{font:800 15px/1.3 system-ui,sans-serif;color:#701a75;margin-bottom:5px;overflow-wrap:anywhere}.ann-close{position:absolute;right:5px;top:4px;width:21px;height:21px;border:0;border-radius:50%;background:#f3e8f7;color:#701a75;font-size:17px;cursor:pointer}</style><script>(function(){const ann=D.annotations||[];const rad=Math.PI/180;function dist(a,b,c,d){const p=(c-a)*rad,q=(d-b)*rad,x=Math.sin(p/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin(q/2)**2;return 6371.0088*2*Math.asin(Math.sqrt(Math.min(1,x)))}for(const a of ann){if(dist(Number(D.query.lat),Number(D.query.lon),Number(a.lat),Number(a.lon))>Number(D.query.window_radius_km||0)+1e-6)continue;let best=null,bd=Infinity;for(const c of D.cells){const y=(Number(c.lat)-Number(a.lat))*111.32,x=(((Number(c.lon)-Number(a.lon)+540)%360)-180)*111.32*Math.cos(Number(a.lat)*rad),d=Math.hypot(x,y);if(d<bd){bd=d;best=c}}if(!best||bd>Number(D.grid_spacing_km||.375)*.9)continue;const index=(rows-1-best.row)*cols+best.col,cell=G.children[index];if(!cell)continue;cell.classList.add("ann-cell");const mark=document.createElement("span");mark.className="ann-mark";mark.textContent="◆";cell.append(mark);const card=document.createElement("div"),name=document.createElement("div"),body=document.createElement("div"),close=document.createElement("button");card.className="ann-card";name.className="ann-name";name.textContent=a.name;body.textContent=Number(best.mean_bt_c).toFixed(2)+"°C · 有效 "+best.valid_days+"/"+(D.query.total_days||"--")+" 天\\n注释坐标 "+Number(a.lat).toFixed(6)+", "+Number(a.lon).toFixed(6)+"\\n像元中心 "+Number(best.lat).toFixed(5)+", "+Number(best.lon).toFixed(5)+" · 偏移 "+bd.toFixed(3)+" km";close.className="ann-close";close.type="button";close.textContent="×";close.setAttribute("aria-label","关闭注释卡片");card.append(name,body,close);document.body.append(card);const rect=cell.getBoundingClientRect(),w=card.offsetWidth||270,h=card.offsetHeight||110,left=Math.max(10,Math.min(innerWidth-w-10,rect.left+rect.width/2-w/2)),top=Math.max(10,rect.top-h-18);card.style.left=left+"px";card.style.top=top+"px";card.style.setProperty("--arrow-x",Math.max(18,Math.min(w-20,rect.left+rect.width/2-left))+"px");close.addEventListener("click",()=>card.remove())}})();</script>`;
+    const interactiveAnnotationAssets = annotationAssets
+      .replace('<script>', '<style>.ann-card{display:none}</style><script>')
+      .replace('cell.classList.add("ann-cell");', 'cell.classList.add("ann-cell");cell.__annotationInfo=best;cell.__annotationNames=(cell.__annotationNames||[]).concat([a.name]);')
+      .replace('</script>', `</script><style>.ann-card{display:none}.tooltip.ann-tooltip{background:#fff8ff;color:#3b1643;border:2px solid #9333a6;border-radius:11px;padding:10px 12px;box-shadow:0 8px 24px #581c5c47}.tooltip.ann-tooltip:after{content:"";position:absolute;left:var(--tip-x,50%);bottom:-12px;transform:translateX(-50%);border-left:11px solid transparent;border-right:11px solid transparent;border-top:11px solid #9333a6}.tooltip.ann-tooltip.ann-arrow-top:after{top:-12px;bottom:auto;border-top:0;border-bottom:11px solid #9333a6}.ann-heading{font:800 15px/1.35 system-ui,sans-serif;color:#701a75;margin-bottom:5px;overflow-wrap:anywhere}</style><script>(function(){function showAnn(cell,fix){const c=cell.__annotationInfo,names=cell.__annotationNames||[];if(!c)return;T.replaceChildren();const h=document.createElement("div"),b=document.createElement("div");h.className="ann-heading";h.textContent=names.join(" · ");b.textContent=Number(c.mean_bt_c).toFixed(2)+"°C · 有效 "+c.valid_days+"/"+(D.query.total_days||"--")+" 天\\n注释像元中心 "+Number(c.lat).toFixed(5)+", "+Number(c.lon).toFixed(5)+"\\n距搜索中心 "+Number(c.distance_km).toFixed(2)+" km";T.append(h,b);T.classList.add("ann-tooltip");T.classList.remove("hidden");const r=cell.getBoundingClientRect(),w=T.offsetWidth,top0=r.top-T.offsetHeight-17,up=top0<12,top=up?Math.min(innerHeight-T.offsetHeight-12,r.bottom+17):top0,left=Math.max(12,Math.min(innerWidth-w-12,r.left+r.width/2-w/2));T.classList.toggle("ann-arrow-top",up);T.style.left=left+"px";T.style.top=Math.max(12,top)+"px";T.style.setProperty("--tip-x",Math.max(18,Math.min(w-18,r.left+r.width/2-left))+"px")}for(const cell of G.querySelectorAll(".ann-cell")){cell.addEventListener("mouseenter",ev=>{if(!pinned)showAnn(cell,false)});cell.addEventListener("click",ev=>{if(pinned===cell)showAnn(cell,true)})}function clearStyle(ev){const cell=ev.target.closest&&ev.target.closest(".cell");if(cell&&!cell.classList.contains("ann-cell")){T.classList.remove("ann-tooltip","ann-arrow-top")}}document.addEventListener("mouseover",clearStyle,true);document.addEventListener("click",clearStyle,true)})();</script>`);
+    const htmlWithAnnotations = html.replace("</body>", `${interactiveAnnotationAssets}</body>`);
+    const blob = new Blob([htmlWithAnnotations], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const q = data.query || {};
+    anchor.href = url;
+    const contextTag = exportContext ? `-at-${Number(exportContext.pixel_lat).toFixed(4)}-${Number(exportContext.pixel_lon).toFixed(4)}` : "";
+    anchor.download = `multiday-heatmap-${q.start_date || "query"}-${q.end_date || ""}${contextTag}-${Number(q.window_radius_km || 0).toFixed(1)}km.html`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function exportCoordinateCenteredHeatmapHtml() {
+    const rawCoordinate = $("heatmapMatchCoord").value.trim();
+    const parsed = rawCoordinate ? parseCoordPair(rawCoordinate) : null;
+    if (rawCoordinate && !parsed) {
+      showError("请输入有效坐标，格式为“纬度, 经度”。", "坐标格式错误");
+      return;
+    }
+    const base = heatmapViewStack.length ? heatmapViewStack[0] : currentResult;
+    const q = base?.query;
+    if (base?.query_type !== "multiday" || !q) {
+      showError("请先打开一条多日平均查询结果，再导出目标像元周边图。", "没有可导出的查询");
+      return;
+    }
+    const target = parsed || { lat: Number(q.lat), lon: Number(q.lon) };
+    const distance = haversineKm(Number(q.lat), Number(q.lon), target.lat, target.lon);
+    const targetRadius = Number(q.window_radius_km || 0);
+    if (distance > targetRadius + 1e-6) {
+      showError(`输入坐标距原查询中心 ${fmtNum(distance, 2)} km，超出搜索半径 ${fmtNum(targetRadius, 2)} km。`, "坐标超出搜索范围");
+      return;
+    }
+    const kmLat = 111.32;
+    const kmLon = kmLat * Math.max(0.05, Math.cos(Number(q.lat) * Math.PI / 180));
+    const dLatKm = (target.lat - Number(q.lat)) * kmLat;
+    const dLon = ((target.lon - Number(q.lon) + 540) % 360) - 180;
+    const pixelLat = Number(q.lat) + Math.round(dLatKm / 0.375) * 0.375 / kmLat;
+    const pixelLon = ((Number(q.lon) + Math.round(dLon * kmLon / 0.375) * 0.375 / kmLon + 540) % 360) - 180;
+    const rawMaxDim = Number($("heatmapExportMaxDim").value);
+    if (!Number.isInteger(rawMaxDim) || rawMaxDim < 51 || rawMaxDim > 600) {
+      showError("导出边长上限需为 51 到 600 之间的整数。", "参数错误");
+      return;
+    }
+    const maxRadiusForSize = Math.floor((rawMaxDim - 1) / 2) * 0.375;
+    const exportRadius = Math.max(0.5, Math.min(targetRadius, maxRadiusForSize));
+    const payload = {
+      lat: pixelLat,
+      lon: pixelLon,
+      start_date: q.start_date,
+      end_date: q.end_date,
+      satellite: base.satellite || q.satellite,
+      mode: q.mode || "auto",
+      window_radius_km: exportRadius,
+      keep_files: false,
+      fetch_mode: q.fetch_mode || "range",
+      max_zenith: q.max_zenith ?? null,
+      filter_bad_qf: q.filter_bad_qf ?? true,
+      enable_temporal_filter: q.enable_temporal_filter ?? true,
+      min_bt_c: q.min_bt_c ?? -100,
+      max_bt_c: q.max_bt_c ?? 60,
+      mad_z_threshold: q.mad_z_threshold ?? 3.5,
+      min_deviation_k: q.min_deviation_k ?? 20,
+      drilldown: true,
+      export_full_resolution: true,
+    };
+    clearError();
+    setLoading(true);
+    $("loadingSubtitle").textContent = `正在生成以目标像元为中心的 375 米热力图（半径 ${fmtNum(exportRadius, 3)} km）…`;
+    try {
+      const startResp = await fetch("/api/multiday", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const startPayload = await startResp.json();
+      if (!startResp.ok || startPayload.error) throw new Error(startPayload.error || `HTTP ${startResp.status}`);
+      const jobId = startPayload.job_id;
+      const poll = async () => {
+        try {
+          const response = await fetch(`/api/multiday/${jobId}`);
+          const job = await response.json();
+          if (!response.ok) throw new Error(job.error || `HTTP ${response.status}`);
+          if (job.status === "running") {
+            updateLoadingProgress(job.progress, job.system_network);
+            pollTimer = setTimeout(poll, 1000);
+            return;
+          }
+          setLoading(false);
+          if (job.status !== "done" || !job.result) throw new Error(job.error || "目标像元热力图生成失败。");
+          await loadAnnotations();
+          exportCurrentHeatmapHtml(job.result, {
+            coordinate_source: parsed ? "heatmap_coordinate" : "initial_query_coordinate",
+            input_lat: target.lat,
+            input_lon: target.lon,
+            pixel_lat: pixelLat,
+            pixel_lon: pixelLon,
+            pixel_spacing_km: 0.375,
+            requested_radius_km: targetRadius,
+            exported_map_radius_km: exportRadius,
+            requested_max_grid_dimension: rawMaxDim,
+            actual_grid_shape: job.result.grid_shape,
+            original_query_center: { lat: q.lat, lon: q.lon },
+          });
+        } catch (err) {
+          setLoading(false);
+          showError(`生成目标像元热力图失败：${err.message || err}`, "导出失败");
+        }
+      };
+      pollTimer = setTimeout(poll, 500);
+    } catch (err) {
+      setLoading(false);
+      showError(`启动热力图导出失败：${err.message || err}`, "导出失败");
+    }
+  }
+
   function renderMultidayResult(data) {
     currentResult = data;
+    if (!coordinateMatchFocus) $("heatmapMatchCoord").value = "";
     $("emptyState").classList.add("hidden");
     $("resultsContainer").classList.add("hidden");
     $("multidayResultsContainer").classList.remove("hidden");
@@ -1060,6 +1450,7 @@
     }
 
     if (!heatmapDrilldownPending) heatmapViewStack = [];
+    if (!heatmapDrilldownPending) coordinateMatchFocus = null;
 
     setLoading(true);
     $("loadingSubtitle").textContent = `正在启动 ${satLabel(satellites[0])} 多日平均任务（${startDate} ~ ${endDate}）…`;
@@ -1424,12 +1815,28 @@
     $("heatmapBackBtn").addEventListener("click", () => {
       const previous = heatmapViewStack.pop();
       if (!previous) return;
+      coordinateMatchFocus = null;
       const q = previous.query || {};
       $("inputLat").value = q.lat ?? "";
       $("inputLon").value = q.lon ?? "";
       $("coordPaste").value = `${q.lat ?? ""}, ${q.lon ?? ""}`;
       $("inputRadius").value = q.window_radius_km ?? 2.5;
       renderMultidayResult(previous);
+    });
+    $("heatmapMatchBtn").addEventListener("click", matchCoordinateToPixel);
+    $("heatmapExportHtmlBtn").addEventListener("click", exportCoordinateCenteredHeatmapHtml);
+    $("btnAddAnnotation").addEventListener("click", addHeatmapAnnotation);
+    $("annotationCoord").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        addHeatmapAnnotation();
+      }
+    });
+    $("heatmapMatchCoord").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        matchCoordinateToPixel();
+      }
     });
     $("btnClearPatchCache").addEventListener("click", async () => {
       if (!confirm("确定要清理本地小补丁缓存吗？（不影响历史结果；清理后下次多日查询将重新拉取）")) return;
@@ -1480,5 +1887,6 @@
 
     checkHealth();
     loadHistory();
+    loadAnnotations();
   });
 })();

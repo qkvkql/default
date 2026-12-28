@@ -583,6 +583,75 @@ input:focus, select:focus {
   resize: vertical;
 }
 
+.annotations-card {
+  margin-top: 12px;
+}
+
+.annotation-form {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr auto;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.annotation-form input,
+.annotation-editor input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 9px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.annotation-list {
+  max-height: 360px;
+}
+
+.annotation-item {
+  border: 1px solid #d9c5e6;
+  border-left: 4px solid #9333a6;
+  border-radius: var(--radius-sm);
+  padding: 8px 9px;
+  background: #fdf8ff;
+}
+
+.annotation-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.annotation-item-name {
+  color: #701a75;
+  font-weight: 700;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.annotation-item-coordinate {
+  color: var(--text-secondary);
+  font: 11px var(--font-mono);
+  margin-top: 3px;
+}
+
+.annotation-item-actions,
+.annotation-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.annotation-editor {
+  display: grid;
+  gap: 7px;
+  margin-top: 8px;
+}
+
 .saved-item-note {
   font-size: 11.5px;
   color: var(--text-secondary);
@@ -1194,6 +1263,75 @@ html.heatmap-screenshot-mode {
   outline-offset: -1px;
 }
 
+.hm-cell.hm-coordinate-match {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid #a21caf;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px #f0abfc, 0 0 12px rgba(162, 28, 175, 0.75);
+  color: #fff;
+  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.34) 0 3px, transparent 3px 6px);
+}
+
+.hm-cell.hm-annotated {
+  position: relative;
+  z-index: 2;
+  outline: 3px solid #a21caf;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px #f5d0fe, 0 0 12px rgba(162, 28, 175, 0.65);
+}
+
+.hm-annotation-marks {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  z-index: 3;
+  display: flex;
+  gap: 1px;
+  color: #701a75;
+  font-size: 9px;
+  line-height: 1;
+  text-shadow: 0 0 2px white, 0 0 3px white;
+  pointer-events: none;
+}
+
+.heatmap-tooltip.heatmap-annotation-tooltip {
+  background: #fff8ff;
+  color: #3b1643;
+  border: 2px solid #9333a6;
+  border-radius: 11px;
+  box-shadow: 0 8px 24px rgba(88, 28, 92, 0.28);
+  padding: 10px 12px;
+}
+
+.heatmap-tooltip.heatmap-annotation-tooltip::after {
+  content: "";
+  position: absolute;
+  left: var(--annotation-tip-x, 50%);
+  bottom: -12px;
+  transform: translateX(-50%);
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-top: 11px solid #9333a6;
+}
+
+.heatmap-tooltip.heatmap-annotation-tooltip.annotation-tooltip-arrow-top::after {
+  top: -12px;
+  bottom: auto;
+  border-top: 0;
+  border-bottom: 11px solid #9333a6;
+}
+
+.annotation-tooltip-name {
+  color: #701a75;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.35;
+  margin-bottom: 5px;
+  overflow-wrap: anywhere;
+}
+
 .heatmap-legend {
   display: flex;
   align-items: center;
@@ -1248,6 +1386,66 @@ html.heatmap-screenshot-mode {
   white-space: normal;
 }
 
+.heatmap-coordinate-match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.heatmap-coordinate-match label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.heatmap-coordinate-match input {
+  width: 145px;
+  min-width: 100px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--surface);
+  font: 12px var(--font-mono);
+}
+
+.heatmap-export-size {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.heatmap-export-size input {
+  width: 66px;
+  padding: 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--surface);
+  font: 12px var(--font-mono);
+}
+
+.heatmap-tooltip.coordinate-match-tooltip {
+  background: #fff7ff;
+  color: #581c5c;
+  border: 2px solid #a21caf;
+  border-left: 7px solid #a21caf;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(88, 28, 92, 0.28);
+  padding: 10px 13px;
+}
+
+.coordinate-match-heading {
+  color: #86198f;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 5px;
+}
+
 @media (max-width: 1080px) {
   .layout-grid {
     grid-template-columns: 1fr;
@@ -1257,5 +1455,22 @@ html.heatmap-screenshot-mode {
   }
   .metric-grid {
     grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .annotation-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .heatmap-navigation,
+  .heatmap-nav-actions {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .heatmap-coordinate-match {
+    flex-wrap: wrap;
   }
 }

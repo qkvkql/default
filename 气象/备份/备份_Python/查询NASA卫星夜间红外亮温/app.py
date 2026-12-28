@@ -368,6 +368,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         filter_bad_qf = bool(payload.get("filter_bad_qf", True))
         enable_temporal_filter = bool(payload.get("enable_temporal_filter", True))
         drilldown = bool(payload.get("drilldown", False))
+        export_full_resolution = bool(payload.get("export_full_resolution", False))
 
         job_id = uuid.uuid4().hex[:12]
         jobs: dict[str, Any] = app.extensions["multiday_jobs"]
@@ -395,6 +396,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "result": None,
                 "error": None,
                 "error_type": None,
+                "release_result_after_status": export_full_resolution,
                 "system_network_start": _read_system_network_counters(),
                 "system_network_end": None,
             }
@@ -424,6 +426,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     mad_z_threshold=mad_z_threshold,
                     min_deviation_k=min_deviation_k,
                     max_zenith=max_zenith,
+                    export_full_resolution=export_full_resolution,
                     progress_cb=_update_progress,
                 )
                 if not drilldown:
@@ -471,6 +474,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if job is None:
                 return jsonify({"error": "未找到对应的多日平均任务。"}), 404
             snapshot = dict(job)
+            if job.get("release_result_after_status") and job.get("status") == "done":
+                job["result"] = None
+                job["release_result_after_status"] = False
         network_end = snapshot.get("system_network_end") or _read_system_network_counters()
         snapshot["system_network"] = _system_network_delta(
             snapshot.get("system_network_start"), network_end
@@ -528,6 +534,52 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 **store.stats(),
             }
         )
+
+    # -------------------- API: Heatmap Annotations --------------------
+
+    @app.get("/api/annotations")
+    def api_list_annotations():
+        store: LocalStorage = app.extensions["storage"]
+        return jsonify(store.list_annotations())
+
+    @app.post("/api/annotations")
+    def api_create_annotation():
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()[:120]
+        try:
+            lat, lon = float(payload.get("lat")), float(payload.get("lon"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "注释坐标必须是有效的数字。"}), 400
+        if not name:
+            return jsonify({"error": "请填写注释名称。"}), 400
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            return jsonify({"error": "注释坐标超出经纬度范围。"}), 400
+        store: LocalStorage = app.extensions["storage"]
+        return jsonify(store.create_annotation(name, lat, lon)), 201
+
+    @app.put("/api/annotations/<int:annotation_id>")
+    def api_update_annotation(annotation_id: int):
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()[:120]
+        try:
+            lat, lon = float(payload.get("lat")), float(payload.get("lon"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "注释坐标必须是有效的数字。"}), 400
+        if not name:
+            return jsonify({"error": "请填写注释名称。"}), 400
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            return jsonify({"error": "注释坐标超出经纬度范围。"}), 400
+        store: LocalStorage = app.extensions["storage"]
+        if not store.update_annotation(annotation_id, name, lat, lon):
+            return jsonify({"error": "注释不存在。"}), 404
+        return jsonify({"updated": True, "id": annotation_id, "name": name, "lat": lat, "lon": lon})
+
+    @app.delete("/api/annotations/<int:annotation_id>")
+    def api_delete_annotation(annotation_id: int):
+        store: LocalStorage = app.extensions["storage"]
+        if not store.delete_annotation(annotation_id):
+            return jsonify({"error": "注释不存在。"}), 404
+        return jsonify({"deleted": True, "id": annotation_id})
 
     return app
 

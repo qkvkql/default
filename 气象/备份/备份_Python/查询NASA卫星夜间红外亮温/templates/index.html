@@ -208,6 +208,23 @@
             <p class="empty-hint">暂无查询记录。</p>
           </div>
         </section>
+
+        <section class="card annotations-card">
+          <div class="card-header">
+            <div>
+              <h2>热力图坐标注释</h2>
+              <p class="card-subtitle">添加气象站或低温中心坐标；落入当前热力图范围时会高亮像元并固定显示信息卡。</p>
+            </div>
+          </div>
+          <div class="annotation-form">
+            <input id="annotationName" type="text" maxlength="120" placeholder="名称，例如：气象站 / 地温盆地" aria-label="注释名称" />
+            <input id="annotationCoord" type="text" inputmode="decimal" placeholder="纬度, 经度" aria-label="注释坐标，纬度、经度" />
+            <button type="button" id="btnAddAnnotation" class="btn btn-primary btn-sm">添加注释</button>
+          </div>
+          <div id="annotationsList" class="item-list annotation-list">
+            <p class="empty-hint">暂无坐标注释。</p>
+          </div>
+        </section>
       </aside>
 
       <!-- 右侧栏：结果展示 -->
@@ -514,6 +531,15 @@
             <div class="heatmap-navigation">
               <span id="heatmapBreadcrumb" class="card-subtitle"></span>
               <div class="heatmap-nav-actions">
+                <div class="heatmap-coordinate-match">
+                  <label for="heatmapMatchCoord">坐标匹配</label>
+                  <input id="heatmapMatchCoord" type="text" inputmode="decimal" placeholder="纬度, 经度" aria-label="待匹配坐标，纬度、经度" />
+                  <button type="button" id="heatmapMatchBtn" class="btn btn-secondary btn-sm">定位像元</button>
+                </div>
+                <label class="heatmap-export-size" for="heatmapExportMaxDim">导出边长上限
+                  <input id="heatmapExportMaxDim" type="number" min="51" max="600" step="1" value="201" />
+                </label>
+                <button type="button" id="heatmapExportHtmlBtn" class="btn btn-secondary btn-sm" title="坐标留空时以初始查询坐标为中心；填写时以热力图搜索坐标为中心。导出全分辨率静态 HTML。">导出目标像元周边 HTML</button>
                 <button type="button" id="heatmapFullWidthBtn" class="btn btn-secondary btn-sm" title="展开后移除图表内部的水平裁切，让整张网格进入页面滚动范围，方便 Firefox 截取节点。">展开完整图</button>
                 <button type="button" id="heatmapBackBtn" class="btn btn-secondary btn-sm hidden">返回上一级</button>
               </div>

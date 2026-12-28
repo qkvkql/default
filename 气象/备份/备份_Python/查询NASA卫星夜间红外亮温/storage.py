@@ -56,7 +56,54 @@ class LocalStorage:
                 conn.execute("ALTER TABLE query_history ADD COLUMN name TEXT NOT NULL DEFAULT ''")
             if "note" not in columns:
                 conn.execute("ALTER TABLE query_history ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS map_annotations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    lat REAL NOT NULL,
+                    lon REAL NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
             conn.commit()
+
+    # -------------------- Heatmap Annotations --------------------
+
+    def list_annotations(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, lat, lon, created_at, updated_at FROM map_annotations ORDER BY id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_annotation(self, name: str, lat: float, lon: float) -> dict[str, Any]:
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO map_annotations (name, lat, lon, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (name.strip(), float(lat), float(lon), now, now),
+            )
+            conn.commit()
+            annotation_id = int(cur.lastrowid)
+        return {"id": annotation_id, "name": name.strip(), "lat": float(lat), "lon": float(lon), "created_at": now, "updated_at": now}
+
+    def update_annotation(self, annotation_id: int, name: str, lat: float, lon: float) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE map_annotations SET name = ?, lat = ?, lon = ?, updated_at = ? WHERE id = ?",
+                (name.strip(), float(lat), float(lon), _utc_now_iso(), annotation_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def delete_annotation(self, annotation_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM map_annotations WHERE id = ?", (annotation_id,))
+            conn.commit()
+            return cur.rowcount > 0
 
     # -------------------- Query History --------------------
 

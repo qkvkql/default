@@ -672,7 +672,8 @@ def exact_extrema_from_cache(
     min_bt_c: float, max_bt_c: float, filter_bad_qf: bool, enable_temporal_filter: bool,
     mad_z_threshold: float, min_deviation_k: float, min_days_for_mad: int,
     max_zenith: float | None, progress_cb: Callable[[dict[str, Any]], None] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+    include_grid_cells: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]] | None]:
     """Recompute only the summary extrema on every native 375 m grid location."""
     n_dates, n_cells = len(all_dates), grid["n_cells"]
     bt_mat = np.full((len(pass_records), n_cells), np.nan, dtype=np.float32)
@@ -738,9 +739,11 @@ def exact_extrema_from_cache(
     if not eligible.size:
         eligible = np.flatnonzero(np.isfinite(means))
     if not eligible.size:
-        return {}, {}
+        return {}, {}, [] if include_grid_cells else None
     result = []
-    for ci in (int(eligible[np.argmin(means[eligible])]), int(eligible[np.argmax(means[eligible])])):
+    cold_idx = int(eligible[np.argmin(means[eligible])])
+    warm_idx = int(eligible[np.argmax(means[eligible])])
+    for ci in (cold_idx, warm_idx):
         mk = float(means[ci])
         daily_values = selected[:, ci]
         finite_daily = daily_values[np.isfinite(daily_values)]
@@ -779,7 +782,24 @@ def exact_extrema_from_cache(
             "exact_native_grid": True,
             "daily_details": daily_details,
         })
-    return result[0], result[1]
+    full_cells = None
+    if include_grid_cells:
+        full_cells = []
+        for ci in range(n_cells):
+            mk = float(means[ci]) if np.isfinite(means[ci]) else None
+            full_cells.append({
+                "row": int(grid["inside_rows"][ci]),
+                "col": int(grid["inside_cols"][ci]),
+                "lat": round(float(grid["cell_lat"][ci]), 5),
+                "lon": round(float(grid["cell_lon"][ci]), 5),
+                "distance_km": round(float(grid["cell_dist_km"][ci]), 3),
+                "mean_bt_c": round(mk - KELVIN_TO_CELSIUS_OFFSET, 2) if mk is not None else None,
+                "valid_days": int(counts[ci]),
+                "is_center": ci == grid["center_idx"],
+                "is_coldest": ci == cold_idx,
+                "is_warmest": ci == warm_idx,
+            })
+    return result[0], result[1], full_cells
 
 
 def run_multiday_query(
@@ -802,6 +822,7 @@ def run_multiday_query(
     min_deviation_k: float = 20.0,
     max_zenith: float | None = None,
     max_workers: int = 4,
+    export_full_resolution: bool = False,
     progress_cb: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Execute a full multi-day average query for a single VIIRS satellite."""
@@ -1251,7 +1272,7 @@ def run_multiday_query(
             "downloaded_mb": round(total_dl / (1024 * 1024), 2),
         })
     exact_grid = build_local_grid(lat, lon, window_radius_km=window_radius_km, spacing_km=GRID_SPACING_KM)
-    exact_cold, exact_warm = exact_extrema_from_cache(
+    exact_cold, exact_warm, exact_cells = exact_extrema_from_cache(
         grid=exact_grid, all_dates=all_dates, pass_records=pass_records,
         patch_cache=patch_cache, target_lat=lat, target_lon=lon,
         window_radius_km=window_radius_km, min_bt_c=min_bt_c, max_bt_c=max_bt_c,
@@ -1259,6 +1280,7 @@ def run_multiday_query(
         mad_z_threshold=mad_z_threshold, min_deviation_k=min_deviation_k,
         min_days_for_mad=4, max_zenith=max_zenith,
         progress_cb=progress_cb,
+        include_grid_cells=export_full_resolution,
     )
     if exact_cold:
         agg["coldest_mean"] = exact_cold
@@ -1270,6 +1292,11 @@ def run_multiday_query(
         agg["warmest_mean"].pop("daily_details", None)
         agg["extrema_grid_spacing_km"] = GRID_SPACING_KM
         agg["extrema_grid_cell_count"] = exact_grid["n_cells"]
+        if export_full_resolution and exact_cells is not None:
+            agg["grid_shape"] = list(exact_grid["shape"])
+            agg["grid_spacing_km"] = GRID_SPACING_KM
+            agg["grid_cell_count"] = len(exact_cells)
+            agg["grid_cells"] = exact_cells
     else:
         raise VIIRSError("未能从本地缓存完成全范围 375 米像元极值计算，请重新执行查询。")
 
