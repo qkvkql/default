@@ -375,6 +375,28 @@
             </div>
           </div>
 
+          <div class="card single-heatmap-card" id="singleHeatmapCard">
+            <div class="card-header">
+              <div>
+                <h2>窗口内单日亮温分布</h2>
+                <p class="card-subtitle">每个网格点显示当日有效轨次中的最低亮温；热力图不按 sensor_zenith 阈值筛选。悬停查看来源卫星与轨次，点击固定信息卡 · ▲ 最热 · ▼ 最冷</p>
+              </div>
+              <div id="singleHeatmapLegend" class="heatmap-legend"></div>
+            </div>
+            <div class="heatmap-wrap" id="singleHeatmapWrap">
+              <div id="singleHeatmapGrid" class="md-heatmap-grid"></div>
+              <div id="singleHeatmapTooltip" class="heatmap-tooltip hidden"></div>
+            </div>
+            <div class="heatmap-navigation">
+              <span id="singleHeatmapBreadcrumb" class="card-subtitle"></span>
+              <div class="heatmap-nav-actions">
+                <button type="button" id="singleHeatmapExportHtmlBtn" class="btn btn-secondary btn-sm">导出当前热力图 HTML</button>
+                <button type="button" id="singleHeatmapBackBtn" class="btn btn-secondary btn-sm hidden">返回上一级</button>
+                <button type="button" id="singleHeatmapFullWidthBtn" class="btn btn-secondary btn-sm" aria-pressed="false" title="展开后移除图表内部的水平裁切，让整张网格进入页面滚动范围，方便 Firefox 截取节点。">展开完整图</button>
+              </div>
+            </div>
+          </div>
+
           <!-- 轨次明细表 -->
           <div class="card">
             <div class="card-header">

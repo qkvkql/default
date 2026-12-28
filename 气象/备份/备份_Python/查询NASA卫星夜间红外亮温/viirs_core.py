@@ -17,6 +17,7 @@ Handles:
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from contextlib import contextmanager
@@ -651,6 +652,133 @@ def analyze_pass_datasets(
     }
 
 
+def _new_single_heatmap(lat: float, lon: float, radius_km: float) -> dict[str, Any]:
+    spacing = max(0.375, radius_km / 100.0)
+    half = max(1, int(math.ceil(radius_km / spacing)))
+    offsets = np.arange(-half, half + 1, dtype=np.float64) * spacing
+    dx, dy = np.meshgrid(offsets, offsets)
+    cos_lat = max(0.05, math.cos(math.radians(lat)))
+    cell_lat = np.clip(lat + dy / 111.32, -90.0, 90.0)
+    cell_lon = ((lon + dx / (111.32 * cos_lat) + 180.0) % 360.0) - 180.0
+    dist = haversine_km(cell_lat, cell_lon, lat, lon)
+    inside = dist <= radius_km + 1e-6
+    rows, cols = np.where(inside)
+    return {
+        "shape": dx.shape,
+        "half": half,
+        "spacing": spacing,
+        "cell_lat": cell_lat[rows, cols],
+        "cell_lon": cell_lon[rows, cols],
+        "cell_dist": dist[rows, cols],
+        "rows": rows,
+        "cols": cols,
+        "inside": inside,
+        "best_k": np.full(rows.size, np.inf, dtype=np.float32),
+        "source": [None] * int(rows.size),
+        "lat": lat,
+        "lon": lon,
+        "radius": radius_km,
+    }
+
+
+def _add_single_heatmap_pass(
+    acc: dict[str, Any], *, ds_obs: xr.Dataset, ds_geo: xr.Dataset,
+    satellite: str, satellite_label: str, pair_key: str, overpass_utc: str,
+) -> None:
+    geo_lat_full = np.asarray(ds_geo["latitude"].values, dtype=np.float64)
+    geo_lon_full = np.asarray(ds_geo["longitude"].values, dtype=np.float64)
+    r_center, c_center, _ = find_nearest_pixel(geo_lat_full, geo_lon_full, acc["lat"], acc["lon"])
+    margin = max(35, int(math.ceil(acc["radius"] / 0.30)) + 8)
+    r0, r1 = max(0, r_center - margin), min(geo_lat_full.shape[0], r_center + margin + 1)
+    c0, c1 = max(0, c_center - margin), min(geo_lat_full.shape[1], c_center + margin + 1)
+    lat_arr = geo_lat_full[r0:r1, c0:c1]
+    lon_arr = geo_lon_full[r0:r1, c0:c1]
+    valid = np.isfinite(lat_arr) & np.isfinite(lon_arr) & (lat_arr >= -90) & (lat_arr <= 90)
+    valid &= haversine_km(lat_arr, lon_arr, acc["lat"], acc["lon"]) <= acc["radius"] + 0.5
+    rr, cc = np.where(valid)
+    if rr.size == 0:
+        return
+
+    i05 = ds_obs["I05"]
+    raw = np.asarray(i05.values[r0:r1, c0:c1])[rr, cc]
+    bt = convert_i05_raw_to_kelvin(raw, ds_obs["I05_brightness_temperature_lut"], dict(i05.attrs))
+    finite = np.isfinite(bt)
+    rr, cc, bt = rr[finite], cc[finite], np.asarray(bt[finite], dtype=np.float32)
+    if bt.size == 0:
+        return
+
+    spacing, half = acc["spacing"], acc["half"]
+    cos_lat = max(0.05, math.cos(math.radians(acc["lat"])))
+    dlon = ((lon_arr[rr, cc] - acc["lon"] + 180.0) % 360.0) - 180.0
+    x = dlon * 111.32 * cos_lat
+    y = (lat_arr[rr, cc] - acc["lat"]) * 111.32
+    col = np.rint(x / spacing).astype(np.int64) + half
+    row = np.rint(y / spacing).astype(np.int64) + half
+    shape_rows, shape_cols = acc["shape"]
+    inside_shape = (row >= 0) & (row < shape_rows) & (col >= 0) & (col < shape_cols)
+    row, col, bt = row[inside_shape], col[inside_shape], bt[inside_shape]
+    if bt.size == 0:
+        return
+    grid_flat = row * shape_cols + col
+    inside_flat = acc["inside"].ravel()[grid_flat]
+    grid_flat, bt = grid_flat[inside_flat], bt[inside_flat]
+    if bt.size == 0:
+        return
+
+    order = np.lexsort((bt, grid_flat))
+    sorted_cells = grid_flat[order]
+    unique_first = np.r_[True, sorted_cells[1:] != sorted_cells[:-1]]
+    candidate_cells = sorted_cells[unique_first]
+    candidate_bt = bt[order][unique_first]
+    row_lut = np.full(acc["inside"].size, -1, dtype=np.int32)
+    row_lut[acc["rows"] * shape_cols + acc["cols"]] = np.arange(acc["rows"].size, dtype=np.int32)
+    cell_ids = row_lut[candidate_cells]
+    better = candidate_bt < acc["best_k"][cell_ids]
+    for cell_id, value in zip(cell_ids[better], candidate_bt[better]):
+        acc["best_k"][int(cell_id)] = value
+        acc["source"][int(cell_id)] = {
+            "satellite": satellite,
+            "satellite_label": satellite_label,
+            "pair_key": pair_key,
+            "overpass_utc": overpass_utc,
+        }
+
+
+def _finish_single_heatmap(acc: dict[str, Any]) -> dict[str, Any]:
+    valid = np.isfinite(acc["best_k"])
+    valid_values = acc["best_k"][valid]
+    cold_id = int(np.flatnonzero(valid)[np.argmin(valid_values)]) if valid_values.size else None
+    warm_id = int(np.flatnonzero(valid)[np.argmax(valid_values)]) if valid_values.size else None
+    cells = []
+    for ci in range(acc["best_k"].size):
+        source = acc["source"][ci]
+        value = float(acc["best_k"][ci]) if source else None
+        cell = {
+            "row": int(acc["rows"][ci]), "col": int(acc["cols"][ci]),
+            "lat": round(float(acc["cell_lat"][ci]), 5),
+            "lon": round(float(acc["cell_lon"][ci]), 5),
+            "distance_km": round(float(acc["cell_dist"][ci]), 3),
+            "mean_bt_c": round(value - KELVIN_TO_CELSIUS_OFFSET, 2) if value is not None else None,
+            "valid_days": 1 if source else 0,
+            "satellite": source.get("satellite") if source else None,
+            "satellite_label": source.get("satellite_label") if source else None,
+            "pair_key": source.get("pair_key") if source else None,
+            "overpass_utc": source.get("overpass_utc") if source else None,
+            "is_center": abs(float(acc["cell_dist"][ci])) < 1e-7,
+            "is_coldest": ci == cold_id,
+            "is_warmest": ci == warm_id,
+        }
+        cells.append(cell)
+    return {
+        "grid_shape": list(acc["shape"]),
+        "grid_spacing_km": acc["spacing"],
+        "grid_cell_count": len(cells),
+        "grid_cells": cells,
+        "valid_cell_count": int(valid.size and np.sum(valid)),
+        "selection_rule": "热力图不按 sensor_zenith 阈值筛选；每个网格点显示搜索范围内所有有效卫星轨次中的最低亮温，并记录该像元的卫星与轨次。",
+    }
+
+
 def _parse_utc_timestamp(ts: str) -> float:
     """Convert ISO-8601 UTC string to epoch seconds for chronological sorting."""
     if not ts:
@@ -1002,6 +1130,7 @@ class VIIRSQueryService:
         patch_cache = PatchCache(self.data_dir / "patch_cache")
         cache_hits = 0
         cache_misses = 0
+        single_heatmap_acc = _new_single_heatmap(lat, lon, window_radius_km)
 
         for pair in pairs:
             downloaded_files: list[Path] = []
@@ -1035,6 +1164,11 @@ class VIIRSQueryService:
                     window_radius_km=window_radius_km,
                     satellite=pair.satellite,
                     satellite_label=pair.satellite_label,
+                )
+                _add_single_heatmap_pass(
+                    single_heatmap_acc, ds_obs=ds_obs_c, ds_geo=ds_geo_c,
+                    satellite=pair.satellite, satellite_label=pair.satellite_label,
+                    pair_key=pair.pair_key, overpass_utc=pair.overpass_utc,
                 )
                 pass_res["fetch_mode"] = "patch_cache"
                 pass_res["traffic_mb"] = 0.0
@@ -1088,6 +1222,11 @@ class VIIRSQueryService:
                         window_radius_km=window_radius_km,
                         satellite=pair.satellite,
                         satellite_label=pair.satellite_label,
+                    )
+                    _add_single_heatmap_pass(
+                        single_heatmap_acc, ds_obs=ds_obs, ds_geo=ds_geo,
+                        satellite=pair.satellite, satellite_label=pair.satellite_label,
+                        pair_key=pair.pair_key, overpass_utc=pair.overpass_utc,
                     )
                     dl_b = int(tr["bytes_downloaded"])
                     full_b = int(tr["full_size_bytes"])
@@ -1156,6 +1295,11 @@ class VIIRSQueryService:
                             window_radius_km=window_radius_km,
                             satellite=pair.satellite,
                             satellite_label=pair.satellite_label,
+                        )
+                        _add_single_heatmap_pass(
+                            single_heatmap_acc, ds_obs=ds_obs, ds_geo=ds_geo,
+                            satellite=pair.satellite, satellite_label=pair.satellite_label,
+                            pair_key=pair.pair_key, overpass_utc=pair.overpass_utc,
                         )
                     pass_res["fetch_mode"] = (
                         "download_fallback" if effective_fetch_mode == "range" else "download"
@@ -1226,6 +1370,7 @@ class VIIRSQueryService:
         )
 
         return {
+            "query_type": "single",
             "status": status,
             "summary_message": summary_message,
             "query": {
@@ -1246,6 +1391,7 @@ class VIIRSQueryService:
             "products_by_satellite": products_by_sat,
             "recommended": recommended,
             "passes": passes,
+            "single_heatmap": _finish_single_heatmap(single_heatmap_acc),
             "traffic": {
                 "fetch_mode": effective_fetch_mode,
                 "bytes_downloaded": total_bytes_downloaded,

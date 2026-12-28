@@ -210,6 +210,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return jsonify({"error": "max_zenith 必须在 1 到 80 度之间。"}), 400
 
         keep_files = bool(payload.get("keep_files", False))
+        drilldown = bool(payload.get("drilldown", False))
         fetch_mode = str(payload.get("fetch_mode", "range")).strip().lower()
         if fetch_mode not in {"range", "download"}:
             return jsonify({"error": "fetch_mode 仅支持 range / download。"}), 400
@@ -253,8 +254,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
         try:
             store: LocalStorage = app.extensions["storage"]
-            history_meta = store.save_history(result)
-            result["history_id"] = history_meta["id"]
+            if not drilldown:
+                history_meta = store.save_history(result)
+                result["history_id"] = history_meta["id"]
             return jsonify(result)
         except Exception as exc:
             return (
