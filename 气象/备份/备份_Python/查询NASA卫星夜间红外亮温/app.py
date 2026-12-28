@@ -10,6 +10,7 @@ from datetime import date as date_type
 from pathlib import Path
 from typing import Any
 
+import psutil
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
@@ -29,6 +30,27 @@ from viirs_core import (
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+
+
+def _read_system_network_counters() -> dict[str, int] | None:
+    """Read aggregate OS interface counters, independent of the querying app."""
+    try:
+        counters = psutil.net_io_counters(pernic=False)
+        if counters is None:
+            return None
+        return {"received_bytes": int(counters.bytes_recv), "sent_bytes": int(counters.bytes_sent)}
+    except Exception:
+        return None
+
+
+def _system_network_delta(
+    start: dict[str, int] | None, end: dict[str, int] | None
+) -> dict[str, int] | None:
+    if not start or not end:
+        return None
+    received = max(0, int(end["received_bytes"]) - int(start["received_bytes"]))
+    sent = max(0, int(end["sent_bytes"]) - int(start["sent_bytes"]))
+    return {"received_bytes": received, "sent_bytes": sent, "total_bytes": received + sent}
 
 
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
@@ -110,6 +132,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "patch_cache_size_bytes": pc_stats["patch_cache_size_bytes"],
             }
         )
+
+    @app.get("/api/system-network")
+    def api_system_network():
+        return jsonify({"counters": _read_system_network_counters()})
 
     @app.delete("/api/cache/patches")
     def api_clear_patch_cache():
@@ -341,6 +367,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
         filter_bad_qf = bool(payload.get("filter_bad_qf", True))
         enable_temporal_filter = bool(payload.get("enable_temporal_filter", True))
+        drilldown = bool(payload.get("drilldown", False))
 
         job_id = uuid.uuid4().hex[:12]
         jobs: dict[str, Any] = app.extensions["multiday_jobs"]
@@ -368,6 +395,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "result": None,
                 "error": None,
                 "error_type": None,
+                "system_network_start": _read_system_network_counters(),
+                "system_network_end": None,
             }
 
         def _update_progress(info: dict[str, Any]) -> None:
@@ -397,8 +426,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     max_zenith=max_zenith,
                     progress_cb=_update_progress,
                 )
-                hist_meta = store.save_history(res)
-                res["history_id"] = hist_meta["id"]
+                if not drilldown:
+                    hist_meta = store.save_history(res)
+                    res["history_id"] = hist_meta["id"]
                 with lock:
                     jobs[job_id]["status"] = "done"
                     jobs[job_id]["result"] = res
@@ -422,6 +452,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     jobs[job_id]["status"] = "error"
                     jobs[job_id]["error"] = f"多日平均计算过程中出现未预期错误：{exc}"
                     jobs[job_id]["error_type"] = "internal"
+            finally:
+                with lock:
+                    if job_id in jobs:
+                        jobs[job_id]["system_network_end"] = _read_system_network_counters()
 
         t = threading.Thread(target=_worker, daemon=True)
         t.start()
@@ -437,6 +471,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if job is None:
                 return jsonify({"error": "未找到对应的多日平均任务。"}), 404
             snapshot = dict(job)
+        network_end = snapshot.get("system_network_end") or _read_system_network_counters()
+        snapshot["system_network"] = _system_network_delta(
+            snapshot.get("system_network_start"), network_end
+        )
+        snapshot.pop("system_network_start", None)
+        snapshot.pop("system_network_end", None)
         return jsonify(snapshot)
 
     # -------------------- API: History --------------------

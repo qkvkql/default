@@ -8,7 +8,11 @@
   let loadingStartMs = 0;
   let queryMode = "single"; // "single" | "multiday"
   let pollTimer = null;
+  let systemNetworkPollTimer = null;
   let pinnedHeatmapCell = null;
+  let selectedHeatmapCell = null;
+  let heatmapViewStack = [];
+  let heatmapDrilldownPending = false;
 
   const SAT_LABELS = {
     noaa20: "NOAA-20",
@@ -179,6 +183,10 @@
 
     const bar = $("progressBarFill");
     if (isLoading) {
+      if (systemNetworkPollTimer) {
+        clearInterval(systemNetworkPollTimer);
+        systemNetworkPollTimer = null;
+      }
       clearError();
       $("emptyState").classList.add("hidden");
       $("resultsContainer").classList.add("hidden");
@@ -205,11 +213,39 @@
         clearTimeout(pollTimer);
         pollTimer = null;
       }
+      if (systemNetworkPollTimer) {
+        clearInterval(systemNetworkPollTimer);
+        systemNetworkPollTimer = null;
+      }
     }
   }
 
-  function updateLoadingProgress(prog) {
-    if (!prog) return;
+  async function startSystemNetworkPolling() {
+    try {
+      const first = await fetch("/api/system-network");
+      const initial = (await first.json()).counters;
+      if (!first.ok || !initial) return;
+      const refresh = async () => {
+        try {
+          const response = await fetch("/api/system-network");
+          const current = (await response.json()).counters;
+          if (!response.ok || !current) return;
+          const received = Math.max(0, Number(current.received_bytes) - Number(initial.received_bytes));
+          const sent = Math.max(0, Number(current.sent_bytes) - Number(initial.sent_bytes));
+          updateLoadingProgress({}, { received_bytes: received, sent_bytes: sent, total_bytes: received + sent });
+        } catch {
+          // Keep displaying the last successful system counter sample.
+        }
+      };
+      await refresh();
+      systemNetworkPollTimer = setInterval(refresh, 1000);
+    } catch {
+      updateLoadingProgress({}, null);
+    }
+  }
+
+  function updateLoadingProgress(prog, systemTraffic) {
+    prog = prog || {};
     if (prog.message) {
       $("loadingSubtitle").textContent = prog.message;
     }
@@ -220,8 +256,14 @@
       const pct = Math.max(3, Math.min(100, (done / total) * 100));
       bar.className = "progress-determinate";
       bar.style.width = `${pct.toFixed(1)}%`;
-      $("loadingProgressText").textContent = ` · 轨次 ${done}/${total} · 已下载 ${fmtNum(prog.downloaded_mb, 2)} MB`;
     }
+    const projectText = total > 0
+      ? `项目读取 ${fmtNum(prog.downloaded_mb, 2)} MB · 轨次 ${done}/${total}`
+      : "项目读取量统计中";
+    const systemText = systemTraffic
+      ? `整机网卡累计 ${formatBytes(systemTraffic.total_bytes)}（收 ${formatBytes(systemTraffic.received_bytes)} / 发 ${formatBytes(systemTraffic.sent_bytes)}）`
+      : "整机网卡累计暂不可用";
+    $("loadingProgressText").textContent = ` · ${projectText} · ${systemText}`;
   }
 
   // -------------------- Health / Auth status --------------------
@@ -250,6 +292,29 @@
     if (b < 1024) return `${b} B`;
     if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
     return `${(b / 1024 / 1024).toFixed(2)} MB`;
+  }
+
+  function formatTrafficStats(traffic) {
+    if (!traffic) return "--";
+    const total = Number(traffic.bytes_downloaded || 0);
+    const hasBreakdown = traffic.range_payload_bytes !== undefined
+      || traffic.full_file_download_bytes !== undefined;
+    if (!hasBreakdown) return `传输 ${formatBytes(total)}`;
+    const range = Number(traffic.range_payload_bytes || 0);
+    const rangeFailed = Number(traffic.range_failed_bytes || 0);
+    const rangeRetry = Number(traffic.range_retry_bytes || 0);
+    const fullFiles = Number(traffic.full_file_download_bytes || 0);
+    const retriesText = rangeRetry > 0 ? ` · 重试/失败响应 ${formatBytes(rangeRetry)}` : "";
+    const fallbackText = Number(traffic.fallback_passes || 0) > 0
+      ? ` · 回退 ${traffic.fallback_passes} 轨`
+      : "";
+    const requestText = Number(traffic.range_request_attempts || 0) > 0
+      ? ` · Range 请求 ${traffic.range_request_attempts} 次`
+      : "";
+    const baseline = Number(traffic.full_size_bytes || 0) > 0
+      ? ` / 文件本体合计 ${formatBytes(traffic.full_size_bytes)}`
+      : "";
+    return `实收传输 ${formatBytes(total)}${baseline}（Range ${formatBytes(range)}，整文件 ${formatBytes(fullFiles)}；失败 Range ${formatBytes(rangeFailed)}${retriesText}${fallbackText}${requestText}）`;
   }
 
   async function checkHealth() {
@@ -327,17 +392,9 @@
     $("metaMode").textContent = q.mode || "--";
     $("metaZenith").textContent = `< ${fmtNum(q.max_zenith, 1)}°`;
     const tr = data.traffic || null;
-    if (tr && tr.cache_hits > 0 && tr.full_size_mb > 0) {
-      $("metaTraffic").textContent = `${fmtNum(tr.downloaded_mb, 2)} MB / ${fmtNum(tr.full_size_mb, 1)} MB（省 ${fmtNum(tr.saved_pct, 1)}% · 缓存命中 ${tr.cache_hits} 轨）`;
-    } else if (tr && tr.cache_hits > 0) {
-      $("metaTraffic").textContent = `${fmtNum(tr.downloaded_mb, 2)} MB（缓存命中 ${tr.cache_hits} 轨，0 流量秒读）`;
-    } else if (tr && tr.full_size_mb > 0) {
-      $("metaTraffic").textContent = `${fmtNum(tr.downloaded_mb, 2)} MB / ${fmtNum(tr.full_size_mb, 1)} MB（省 ${fmtNum(tr.saved_pct, 1)}%）`;
-    } else if (tr) {
-      $("metaTraffic").textContent = `${fmtNum(tr.downloaded_mb, 2)} MB`;
-    } else {
-      $("metaTraffic").textContent = "--";
-    }
+    $("metaTraffic").textContent = tr
+      ? `${formatTrafficStats(tr)}${tr.cache_hits ? ` · 缓存命中 ${tr.cache_hits} 轨` : ""}`
+      : "--";
     const prodsBySat = data.products_by_satellite || null;
     if (prodsBySat && Object.keys(prodsBySat).length > 0) {
       $("metaProducts").textContent = Object.entries(prodsBySat)
@@ -672,6 +729,7 @@
     const legend = $("heatmapLegend");
     const tooltip = $("mdHeatmapTooltip");
     pinnedHeatmapCell = null;
+    selectedHeatmapCell = null;
     tooltip.classList.add("hidden");
     container.innerHTML = "";
 
@@ -690,6 +748,9 @@
 
     const cellMap = new Map();
     cells.forEach((c) => cellMap.set(`${c.row},${c.col}`, c));
+    const nativePixelSpacing = Number(currentResult?.grid_spacing_km || 0) <= 0.3751;
+    const isDetailView = nativePixelSpacing && rows * cols <= 100 * 100;
+    const canZoom = !isDetailView;
 
     const px = cols > 35 ? 12 : (cols > 23 ? 18 : 26);
     container.style.gridTemplateColumns = `repeat(${cols}, ${px}px)`;
@@ -722,10 +783,12 @@
             const role = info.is_coldest
               ? " [平均最低]"
               : (info.is_warmest ? " [平均最高]" : (info.is_center ? " [中心]" : ""));
-            tooltip.textContent =
+            tooltip.innerHTML = `<div class="heatmap-tooltip-text">${escapeHtml(
               `${fmtNum(info.mean_bt_c, 2)}°C${role}\n` +
               `(${fmtNum(info.lat, 5)}, ${fmtNum(info.lon, 5)})\n` +
-              `距中心 ${fmtNum(info.distance_km, 2)} km · 有效 ${info.valid_days} 天`;
+              `距中心 ${fmtNum(info.distance_km, 2)} km · 有效 ${info.valid_days} 天\n` +
+              `网格点多日均温 · 间距 ${fmtNum(currentResult?.grid_spacing_km, 3)} km`
+            )}</div>${canZoom ? `<button type="button" class="btn-link heatmap-zoom-btn">查看此处细节</button>` : ""}`;
             tooltip.classList.remove("hidden");
             const left = Math.min(ev.clientX + 12, window.innerWidth - tooltip.offsetWidth - 12);
             const top = Math.min(ev.clientY + 12, window.innerHeight - tooltip.offsetHeight - 12);
@@ -737,8 +800,17 @@
             ev.stopPropagation();
             if (pinnedHeatmapCell === div) {
               pinnedHeatmapCell = null;
+              selectedHeatmapCell = null;
               tooltip.classList.add("hidden");
-            } else showInfo(ev, true);
+            } else {
+              selectedHeatmapCell = info;
+              showInfo(ev, true);
+              const zoomButton = tooltip.querySelector(".heatmap-zoom-btn");
+              if (zoomButton) zoomButton.addEventListener("click", (zoomEv) => {
+                zoomEv.stopPropagation();
+                zoomIntoHeatmapCell(selectedHeatmapCell);
+              });
+            }
           });
           div.addEventListener("mouseenter", (ev) => {
             if (!pinnedHeatmapCell) showInfo(ev, false);
@@ -750,6 +822,46 @@
         container.appendChild(div);
       }
     }
+    updateHeatmapNavigation();
+  }
+
+  function updateHeatmapNavigation() {
+    const back = $("heatmapBackBtn");
+    const crumb = $("heatmapBreadcrumb");
+    if (!back || !crumb) return;
+    back.classList.toggle("hidden", heatmapViewStack.length === 0);
+    const radius = Number(currentResult?.query?.window_radius_km || 0);
+    const spacing = Number(currentResult?.grid_spacing_km || 0);
+    crumb.textContent = `当前半径 ${fmtNum(radius, 1)} km · 网格间距 ${fmtNum(spacing, 3)} km`;
+  }
+
+  function zoomIntoHeatmapCell(info) {
+    if (!info || heatmapDrilldownPending) return;
+    const q = currentResult?.query || {};
+    const currentRadius = Number(q.window_radius_km || 0);
+    const spacing = Number(currentResult?.grid_spacing_km || 0.375);
+    const edgeSafeRadius = Math.max(0.5, currentRadius - Number(info.distance_km || 0) + spacing);
+    const nextRadius = Math.max(0.5, Math.min(currentRadius / 4, edgeSafeRadius));
+    if (!(nextRadius < currentRadius)) return;
+
+    $("inputLat").value = info.lat;
+    $("inputLon").value = info.lon;
+    $("coordPaste").value = `${info.lat}, ${info.lon}`;
+    $("inputRadius").value = nextRadius;
+    if (q.start_date) $("inputStartDate").value = q.start_date;
+    if (q.end_date) $("inputEndDate").value = q.end_date;
+    if (q.mode) $("selectModeMulti").value = q.mode;
+    $("checkMultiZenithFilter").checked = q.max_zenith !== null && q.max_zenith !== undefined;
+    if (q.max_zenith !== null && q.max_zenith !== undefined) $("inputZenith").value = q.max_zenith;
+    $("checkFilterBadQf").checked = q.filter_bad_qf ?? true;
+    $("checkTemporalFilter").checked = q.enable_temporal_filter ?? true;
+    if (q.min_bt_c !== undefined) $("inputMinBtC").value = q.min_bt_c;
+    if (q.max_bt_c !== undefined) $("inputMaxBtC").value = q.max_bt_c;
+    if (q.mad_z_threshold !== undefined) $("inputMadZ").value = q.mad_z_threshold;
+    if (q.min_deviation_k !== undefined) $("inputMinDevK").value = q.min_deviation_k;
+    if (q.satellite) setSelectedSatellites([q.satellite]);
+    heatmapDrilldownPending = true;
+    runMultidayQuery();
   }
 
   function formatDayCellShort(cell) {
@@ -831,12 +943,10 @@
     }
 
     $("mdMetaCoord").textContent = `${fmtNum(q.lat, 4)}, ${fmtNum(q.lon, 4)}`;
-    $("mdMetaGrid").textContent = `${data.grid_cell_count ?? 0} 格（${fmtNum(data.grid_spacing_km, 3)} km）· 极值门槛 ≥${data.min_coverage_required_days ?? 1}天`;
+    $("mdMetaGrid").textContent = `${data.grid_cell_count ?? 0} 格（热力图 ${fmtNum(data.grid_spacing_km, 3)} km）· 极值按 ${fmtNum(data.extrema_grid_spacing_km ?? data.grid_spacing_km, 3)} km 全范围网格计算（${data.extrema_grid_cell_count ?? data.grid_cell_count ?? 0} 格）`;
     $("mdMetaOutliers").textContent = `物理 ${os.physical_range_obs ?? 0} / 质量旗标 ${os.quality_flag_obs ?? 0} / 时序MAD ${os.temporal_outlier_obs ?? 0}`;
     const cacheTag = tr.cache_hits > 0 ? ` · 缓存命中 ${tr.cache_hits}/${(tr.cache_hits || 0) + (tr.cache_misses || 0)} 轨` : "";
-    $("mdMetaTraffic").textContent = tr.full_size_mb > 0
-      ? `${fmtNum(tr.downloaded_mb, 2)} MB / ${fmtNum(tr.full_size_mb, 1)} MB（省 ${fmtNum(tr.saved_pct, 1)}%${cacheTag}）`
-      : (tr.cache_hits > 0 ? `0.00 MB${cacheTag}` : "--");
+    $("mdMetaTraffic").textContent = `${formatTrafficStats(tr)}${cacheTag}`;
     const prod = data.products_used || {};
     $("mdMetaProduct").textContent = prod.l1b ? `${prod.l1b} / ${prod.geo}` : "--";
 
@@ -949,6 +1059,8 @@
       return;
     }
 
+    if (!heatmapDrilldownPending) heatmapViewStack = [];
+
     setLoading(true);
     $("loadingSubtitle").textContent = `正在启动 ${satLabel(satellites[0])} 多日平均任务（${startDate} ~ ${endDate}）…`;
 
@@ -973,10 +1085,12 @@
           max_bt_c: maxBtC,
           mad_z_threshold: madZThreshold,
           min_deviation_k: minDeviationK,
+          drilldown: heatmapDrilldownPending,
         }),
       });
       const startPayload = await startResp.json();
       if (!startResp.ok || startPayload.error) {
+        heatmapDrilldownPending = false;
         setLoading(false);
         showError(startPayload.error || `HTTP ${startResp.status}`, "查询失败");
         $("emptyState").classList.remove("hidden");
@@ -989,25 +1103,31 @@
           const r = await fetch(`/api/multiday/${jobId}`);
           const job = await r.json();
           if (!r.ok) {
+            heatmapDrilldownPending = false;
             setLoading(false);
             showError(job.error || `HTTP ${r.status}`, "任务状态查询失败");
             $("emptyState").classList.remove("hidden");
             return;
           }
           if (job.status === "running") {
-            updateLoadingProgress(job.progress);
+            updateLoadingProgress(job.progress, job.system_network);
             pollTimer = setTimeout(poll, 1000);
           } else if (job.status === "done" && job.result) {
             setLoading(false);
+            const wasDrilldown = heatmapDrilldownPending;
+            if (wasDrilldown && currentResult) heatmapViewStack.push(currentResult);
+            heatmapDrilldownPending = false;
             renderMultidayResult(job.result);
-            await loadHistory();
+            if (!wasDrilldown) await loadHistory();
             await checkHealth();
           } else {
+            heatmapDrilldownPending = false;
             setLoading(false);
             showError(job.error || "多日平均任务失败。", "查询失败");
             $("emptyState").classList.remove("hidden");
           }
         } catch (err) {
+          heatmapDrilldownPending = false;
           setLoading(false);
           showError(`轮询任务失败：${err.message || err}`, "网络异常");
           $("emptyState").classList.remove("hidden");
@@ -1015,6 +1135,7 @@
       };
       pollTimer = setTimeout(poll, 600);
     } catch (err) {
+      heatmapDrilldownPending = false;
       setLoading(false);
       showError(`启动多日平均任务失败：${err.message || err}`, "请求失败");
       $("emptyState").classList.remove("hidden");
@@ -1072,6 +1193,7 @@
 
     setLoading(true);
     try {
+      await startSystemNetworkPolling();
       const resp = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1196,6 +1318,7 @@
           const detail = await r.json();
           if (detail.result) {
             clearError();
+            heatmapViewStack = [];
             renderResult(detail.result);
           }
         });
@@ -1289,6 +1412,25 @@
       copyTextToClipboard($("btnCopyMdWarm").dataset.coord, $("btnCopyMdWarm"));
     });
     $("btnRefreshHistory").addEventListener("click", loadHistory);
+    $("heatmapFullWidthBtn").addEventListener("click", () => {
+      const expanded = document.documentElement.classList.toggle("heatmap-screenshot-mode");
+      $("heatmapCard").querySelector(".heatmap-wrap").classList.toggle("screenshot-expanded", expanded);
+      $("heatmapFullWidthBtn").textContent = expanded ? "恢复图表内滚动" : "展开完整图";
+      $("heatmapFullWidthBtn").setAttribute("aria-pressed", String(expanded));
+      if (expanded) {
+        requestAnimationFrame(() => $("heatmapCard").scrollIntoView({ behavior: "smooth", block: "start" }));
+      }
+    });
+    $("heatmapBackBtn").addEventListener("click", () => {
+      const previous = heatmapViewStack.pop();
+      if (!previous) return;
+      const q = previous.query || {};
+      $("inputLat").value = q.lat ?? "";
+      $("inputLon").value = q.lon ?? "";
+      $("coordPaste").value = `${q.lat ?? ""}, ${q.lon ?? ""}`;
+      $("inputRadius").value = q.window_radius_km ?? 2.5;
+      renderMultidayResult(previous);
+    });
     $("btnClearPatchCache").addEventListener("click", async () => {
       if (!confirm("确定要清理本地小补丁缓存吗？（不影响历史结果；清理后下次多日查询将重新拉取）")) return;
       const r = await fetch("/api/cache/patches", { method: "DELETE" });

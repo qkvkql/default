@@ -34,6 +34,31 @@ class RangeUnsupportedError(VIIRSError):
     """Raised when a remote endpoint does not support HTTP 206 Byte-Range requests."""
 
 
+class RangeTrafficError(RangeUnsupportedError):
+    """Range read failure carrying response bytes already transferred."""
+
+    def __init__(self, message: str, traffic_stats: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.traffic_stats = traffic_stats
+
+
+def get_range_traffic_stats(exc: BaseException) -> dict[str, int]:
+    """Find transferred Range payload counts on an exception or its wrapped cause."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        stats = getattr(current, "traffic_stats", None)
+        if isinstance(stats, dict):
+            return {
+                "bytes_downloaded": int(stats.get("bytes_downloaded", 0)),
+                "num_requests": int(stats.get("num_requests", 0)),
+                "retry_payload_bytes": int(stats.get("retry_payload_bytes", 0)),
+            }
+        current = current.__cause__ or current.__context__
+    return {"bytes_downloaded": 0, "num_requests": 0}
+
+
 class HttpRangeFile:
     """Seekable read-only file-like object backed by HTTP Range requests."""
 
@@ -45,6 +70,7 @@ class HttpRangeFile:
         block_size: int = 64 * 1024,
         max_cached_blocks: int = 128,
         timeout: int = 30,
+        traffic_tracker: dict[str, int] | None = None,
     ) -> None:
         self.session = session
         self.original_url = url
@@ -56,35 +82,61 @@ class HttpRangeFile:
         self.num_requests = 0
         self._cache: dict[int, bytes] = {}
         self._cache_order: list[int] = []
+        self.retry_payload_bytes = 0
+        self.traffic_tracker = traffic_tracker if traffic_tracker is not None else {
+            "bytes_downloaded": 0,
+            "num_requests": 0,
+            "retry_payload_bytes": 0,
+        }
 
         # Probe redirect target, total size, and Range support with a 1-byte read (retry transient 5xx/429).
         resp = None
         for attempt in range(3):
-            resp = self.session.get(
-                url,
-                headers={"Range": "bytes=0-0"},
-                timeout=timeout,
-                allow_redirects=True,
+            resp = self._request(
+                url, headers={"Range": "bytes=0-0"}, timeout=timeout, allow_redirects=True
             )
             if resp.status_code not in (429, 500, 502, 503, 504):
                 break
             time.sleep(0.8 * (attempt + 1))
         assert resp is not None
-        self.bytes_downloaded += len(resp.content)
-        self.num_requests += 1
         self.final_url = resp.url
 
         content_range = resp.headers.get("Content-Range", "")
         if resp.status_code == 206 and "/" in content_range:
             total_str = content_range.rsplit("/", 1)[-1].strip()
             if total_str == "*":
-                raise RangeUnsupportedError(f"服务器未返回文件总大小：{url}")
+                raise RangeTrafficError(
+                    f"服务器未返回文件总大小：{url}", self.traffic_tracker.copy()
+                )
             self.size = int(total_str)
             self.supports_range = True
         else:
-            raise RangeUnsupportedError(
-                f"服务器不支持 HTTP 206 分片读取 (status={resp.status_code})：{url}"
+            raise RangeTrafficError(
+                f"服务器不支持 HTTP 206 分片读取 (status={resp.status_code})：{url}",
+                self.traffic_tracker.copy(),
             )
+
+    def _request(self, url: str, **kwargs: Any) -> requests.Response:
+        try:
+            resp = self.session.get(url, **kwargs)
+        except Exception as exc:
+            self.num_requests += 1
+            self.traffic_tracker["num_requests"] += 1
+            raise RangeTrafficError(str(exc), self.traffic_tracker.copy()) from exc
+        responses = [*getattr(resp, "history", []), resp]
+        self.num_requests += len(responses)
+        response_bytes = sum(len(response.content or b"") for response in responses)
+        retry_bytes = sum(
+            len(response.content or b"")
+            for response in responses
+            if response.status_code != 206
+        )
+        self.bytes_downloaded += response_bytes
+        self.retry_payload_bytes += retry_bytes
+        self.traffic_tracker["bytes_downloaded"] += response_bytes
+        self.traffic_tracker["retry_payload_bytes"] += retry_bytes
+        self.traffic_tracker["num_requests"] += len(responses)
+        return resp
 
     def readable(self) -> bool:
         return True
@@ -110,7 +162,7 @@ class HttpRangeFile:
     def _fetch_range(self, start: int, end_inclusive: int) -> bytes:
         resp = None
         for attempt in range(3):
-            resp = self.session.get(
+            resp = self._request(
                 self.final_url,
                 headers={"Range": f"bytes={start}-{end_inclusive}"},
                 timeout=self.timeout,
@@ -120,7 +172,7 @@ class HttpRangeFile:
                 break
             # Handle occasional signed-URL expiry by re-resolving once from original_url.
             if resp.status_code in (401, 403) and self.final_url != self.original_url:
-                resp = self.session.get(
+                resp = self._request(
                     self.original_url,
                     headers={"Range": f"bytes={start}-{end_inclusive}"},
                     timeout=self.timeout,
@@ -135,12 +187,11 @@ class HttpRangeFile:
             break
         assert resp is not None
         if resp.status_code != 206:
-            raise RangeUnsupportedError(
-                f"HTTP Range 读取失败 (status={resp.status_code}, bytes={start}-{end_inclusive})"
+            raise RangeTrafficError(
+                f"HTTP Range 读取失败 (status={resp.status_code}, bytes={start}-{end_inclusive})",
+                self.traffic_tracker.copy(),
             )
         data = resp.content
-        self.bytes_downloaded += len(data)
-        self.num_requests += 1
         return data
 
     def _get_block(self, blk_idx: int) -> bytes:
@@ -193,8 +244,9 @@ class HttpRangeFile:
     def stats(self) -> dict[str, Any]:
         return {
             "bytes_downloaded": self.bytes_downloaded,
-            "full_size_bytes": self.size,
+            "full_size_bytes": getattr(self, "size", 0),
             "num_requests": self.num_requests,
+            "retry_payload_bytes": self.retry_payload_bytes,
         }
 
 
@@ -485,12 +537,17 @@ def fetch_pass_patch_via_range(
         (ds_obs, ds_geo, traffic_stats_dict)
     """
     # Scale search margin dynamically with window_radius_km (375m nadir => ~0.375 km/px).
-    dyn_margin = max(margin_rows, min(120, int(math.ceil(window_radius_km / 0.30)) + 8))
+    dyn_margin = max(margin_rows, int(math.ceil(window_radius_km / 0.30)) + 8)
     margin_rows = max(margin_rows, dyn_margin)
     margin_cols = max(margin_cols, dyn_margin)
 
-    rf_geo = HttpRangeFile(session, geo_url, block_size=64 * 1024)
-    rf_l1b = HttpRangeFile(session, l1b_url, block_size=64 * 1024)
+    range_tracker = {"bytes_downloaded": 0, "num_requests": 0, "retry_payload_bytes": 0}
+    rf_geo = HttpRangeFile(
+        session, geo_url, block_size=64 * 1024, traffic_tracker=range_tracker
+    )
+    rf_l1b = HttpRangeFile(
+        session, l1b_url, block_size=64 * 1024, traffic_tracker=range_tracker
+    )
 
     with (
         h5py.File(rf_geo, "r") as hf_geo,
@@ -578,9 +635,13 @@ def fetch_pass_patch_via_range(
     traffic = {
         "fetch_mode": "range",
         "bytes_downloaded": total_dl,
+        "range_payload_bytes": total_dl,
+        "range_failed_bytes": 0,
+        "range_retry_bytes": s_l1b["retry_payload_bytes"] + s_geo["retry_payload_bytes"],
         "full_size_bytes": total_full,
         "saved_pct": round((1.0 - total_dl / total_full) * 100.0, 2) if total_full > 0 else 0.0,
         "num_requests": s_l1b["num_requests"] + s_geo["num_requests"],
+        "range_request_attempts": s_l1b["num_requests"] + s_geo["num_requests"],
         "per_file": {
             "l1b": s_l1b,
             "geo": s_geo,

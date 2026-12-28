@@ -447,7 +447,7 @@ def analyze_pass_datasets(
 
     # Crop around nearest pixel BEFORE LUT conversion to stay fast and low-memory.
     # At 375m nadir, 1 km is ~2.7 pixels; add generous margin for swath-edge bow-tie stretch.
-    margin = max(35, min(120, int(np.ceil(window_radius_km / 0.30)) + 8))
+    margin = max(35, int(np.ceil(window_radius_km / 0.30)) + 8)
     nrows, ncols = geo_lat.shape
     r0, r1 = max(0, r375 - margin), min(nrows, r375 + margin + 1)
     c0, c1 = max(0, c375 - margin), min(ncols, c375 + margin + 1)
@@ -983,6 +983,10 @@ class VIIRSQueryService:
         passes: list[dict[str, Any]] = []
         cleaned_count = 0
         total_bytes_downloaded = 0
+        range_payload_bytes = 0
+        range_failed_bytes = 0
+        range_retry_bytes = 0
+        full_file_bytes = 0
         total_full_size_bytes = 0
         total_requests = 0
         fallback_passes = 0
@@ -1003,6 +1007,9 @@ class VIIRSQueryService:
             downloaded_files: list[Path] = []
             pass_res: dict[str, Any] | None = None
             pass_used_range = False
+            range_attempt_b = 0
+            range_attempt_requests = 0
+            range_attempt_retry_b = 0
             cache_dir = self.data_dir / pair.satellite / pair.source / target_date
 
             # Check local patch cache first (0 bytes downloaded!)
@@ -1053,6 +1060,9 @@ class VIIRSQueryService:
                         target_lon=lon,
                         window_radius_km=window_radius_km,
                     )
+                    range_attempt_b = int(tr["bytes_downloaded"])
+                    range_attempt_requests = int(tr["num_requests"])
+                    range_attempt_retry_b = int(tr.get("range_retry_bytes", 0))
                     try:
                         patch_cache.save(
                             satellite=pair.satellite,
@@ -1086,10 +1096,25 @@ class VIIRSQueryService:
                     pass_res["full_size_mb"] = round(full_b / (1024 * 1024), 2)
                     pass_res["traffic_saved_pct"] = tr["saved_pct"]
                     total_bytes_downloaded += dl_b
+                    range_payload_bytes += dl_b
+                    range_retry_bytes += int(tr.get("range_retry_bytes", 0))
                     total_full_size_bytes += full_b
                     total_requests += int(tr["num_requests"])
                     pass_used_range = True
                 except Exception as exc:
+                    from range_reader import get_range_traffic_stats
+
+                    failed_traffic = get_range_traffic_stats(exc)
+                    failed_range_b = max(range_attempt_b, int(failed_traffic.get("bytes_downloaded", 0)))
+                    failed_range_requests = max(range_attempt_requests, int(failed_traffic.get("num_requests", 0)))
+                    total_bytes_downloaded += failed_range_b
+                    range_payload_bytes += failed_range_b
+                    range_failed_bytes += failed_range_b
+                    range_retry_bytes += max(
+                        range_attempt_retry_b,
+                        int(failed_traffic.get("retry_payload_bytes", 0)),
+                    )
+                    total_requests += failed_range_requests
                     fallback_passes += 1
                     warnings.append(
                         f"[{pair.satellite_label}] 轨次 {pair.pair_key} 分片读取失败，已自动回退整文件下载：{exc}"
@@ -1107,6 +1132,7 @@ class VIIRSQueryService:
                     pass_dl = sum(fp.stat().st_size for fp in downloaded_files if fp.exists())
                     total_full_size_bytes += pass_full
                     total_bytes_downloaded += pass_dl
+                    full_file_bytes += pass_dl
 
                     with (
                         open_nc_dataset(l1b_path) as nc_l1b,
@@ -1224,10 +1250,15 @@ class VIIRSQueryService:
                 "fetch_mode": effective_fetch_mode,
                 "bytes_downloaded": total_bytes_downloaded,
                 "downloaded_mb": round(total_bytes_downloaded / (1024 * 1024), 2),
+                "range_payload_bytes": range_payload_bytes,
+                "range_failed_bytes": range_failed_bytes,
+                "range_retry_bytes": range_retry_bytes,
+                "full_file_download_bytes": full_file_bytes,
                 "full_size_bytes": total_full_size_bytes,
                 "full_size_mb": round(total_full_size_bytes / (1024 * 1024), 2),
                 "saved_pct": saved_pct,
                 "num_requests": total_requests,
+                "range_request_attempts": total_requests,
                 "fallback_passes": fallback_passes,
                 "cache_hits": cache_hits,
                 "cache_misses": cache_misses,

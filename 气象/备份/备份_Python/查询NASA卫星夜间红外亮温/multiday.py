@@ -30,7 +30,7 @@ import numpy as np
 import xarray as xr
 
 from patch_cache import PatchCache
-from range_reader import clone_requests_session, fetch_pass_patch_via_range
+from range_reader import clone_requests_session, fetch_pass_patch_via_range, get_range_traffic_stats
 from viirs_core import (
     KELVIN_TO_CELSIUS_OFFSET,
     SATELLITE_CONFIGS,
@@ -48,6 +48,7 @@ from viirs_core import (
 )
 
 GRID_SPACING_KM = 0.375
+MAX_GRID_HALF_CELLS = 100
 KM_PER_DEG_LAT = 111.32
 MAX_MULTIDAY_SPAN_DAYS = 92
 
@@ -621,6 +622,166 @@ def aggregate_multiday_grid(
     }
 
 
+def _map_patch_to_dense_grid(
+    *, ds_obs: xr.Dataset, ds_geo: xr.Dataset, grid: dict[str, Any],
+    target_lat: float, target_lon: float, window_radius_km: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Map one cached pass to the full 375 m grid using a spatial index."""
+    from scipy.spatial import cKDTree
+
+    geo_lat = np.asarray(ds_geo["latitude"].values, dtype=np.float64)
+    geo_lon = np.asarray(ds_geo["longitude"].values, dtype=np.float64)
+    zen = np.asarray(ds_geo["sensor_zenith"].values, dtype=np.float32)
+    px_x, px_y = _compute_local_xy_km(geo_lat, geo_lon, target_lat, target_lon)
+    near = np.isfinite(geo_lat) & np.isfinite(geo_lon) & np.isfinite(zen)
+    near &= (px_x * px_x + px_y * px_y) <= (window_radius_km + 2.0) ** 2
+    rr, cc = np.where(near)
+    raw = np.asarray(ds_obs["I05"].values)[rr, cc]
+    bt = convert_i05_raw_to_kelvin(raw, ds_obs["I05_brightness_temperature_lut"], dict(ds_obs["I05"].attrs))
+    good = np.isfinite(bt)
+    rr, cc, bt = rr[good], cc[good], np.asarray(bt[good], dtype=np.float32)
+    if not bt.size:
+        n = grid["n_cells"]
+        return np.full(n, np.nan, np.float32), np.full(n, np.nan, np.float32), np.full(n, -1, np.int16)
+
+    src_xy = np.column_stack((px_x[rr, cc], px_y[rr, cc]))
+    tree = cKDTree(src_xy)
+    n_cells = grid["n_cells"]
+    out_bt = np.full(n_cells, np.nan, dtype=np.float32)
+    out_zen = np.full(n_cells, np.nan, dtype=np.float32)
+    out_qf = np.full(n_cells, -1, dtype=np.int16)
+    qf_flat = np.asarray(ds_obs["I05_quality_flags"].values)[rr, cc] if "I05_quality_flags" in ds_obs else None
+    src_zen = zen[rr, cc]
+    gx, gy = grid["cell_dx_km"], grid["cell_dy_km"]
+    for i0 in range(0, n_cells, 50_000):
+        i1 = min(n_cells, i0 + 50_000)
+        d, j = tree.query(np.column_stack((gx[i0:i1], gy[i0:i1])), k=1, workers=-1)
+        z = src_zen[j]
+        tol = np.clip(0.55 / np.maximum(0.28, np.cos(np.radians(np.clip(z, 0.0, 75.0)))), 0.75, 1.5)
+        ok = d <= tol
+        out_bt[i0:i1][ok] = bt[j[ok]]
+        out_zen[i0:i1][ok] = z[ok]
+        if qf_flat is not None:
+            out_qf[i0:i1][ok] = np.asarray(qf_flat[j[ok]], dtype=np.int16)
+    return out_bt, out_zen, out_qf
+
+
+def exact_extrema_from_cache(
+    *, grid: dict[str, Any], all_dates: list[str], pass_records: list[dict[str, Any]],
+    patch_cache: PatchCache, target_lat: float, target_lon: float, window_radius_km: float,
+    min_bt_c: float, max_bt_c: float, filter_bad_qf: bool, enable_temporal_filter: bool,
+    mad_z_threshold: float, min_deviation_k: float, min_days_for_mad: int,
+    max_zenith: float | None, progress_cb: Callable[[dict[str, Any]], None] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Recompute only the summary extrema on every native 375 m grid location."""
+    n_dates, n_cells = len(all_dates), grid["n_cells"]
+    bt_mat = np.full((len(pass_records), n_cells), np.nan, dtype=np.float32)
+    zen_mat = np.full_like(bt_mat, np.nan)
+    qf_mat = np.full(bt_mat.shape, -1, dtype=np.int16)
+    for pi, rec in enumerate(pass_records):
+        cached = patch_cache.load(
+            satellite=rec["satellite"], source=rec["source_used"], pair_key=rec["pair_key"],
+            target_lat=target_lat, target_lon=target_lon, window_radius_km=window_radius_km,
+        )
+        if cached is None:
+            continue
+        mapped = _map_patch_to_dense_grid(
+            ds_obs=cached[0], ds_geo=cached[1], grid=grid,
+            target_lat=target_lat, target_lon=target_lon, window_radius_km=window_radius_km,
+        )
+        bt_mat[pi], zen_mat[pi], qf_mat[pi] = mapped
+        if progress_cb and ((pi + 1) % 5 == 0 or pi + 1 == len(pass_records)):
+            progress_cb({
+                "phase": "extrema",
+                "message": f"正在扫描全范围 375 米像元：{pi + 1}/{len(pass_records)} 个夜间轨次（使用本地缓存）…",
+                "completed_passes": pi + 1,
+                "total_passes": len(pass_records),
+            })
+
+    date_to_pass_idxs = {d: [] for d in all_dates}
+    for pi, rec in enumerate(pass_records):
+        if rec["date"] in date_to_pass_idxs:
+            date_to_pass_idxs[rec["date"]].append(pi)
+    valid = np.isfinite(bt_mat) & (bt_mat >= min_bt_c + KELVIN_TO_CELSIUS_OFFSET) & (bt_mat <= max_bt_c + KELVIN_TO_CELSIUS_OFFSET)
+    if filter_bad_qf:
+        valid &= qf_mat <= 0
+    if max_zenith is not None:
+        valid &= ~np.isfinite(zen_mat) | (zen_mat < max_zenith)
+
+    daily_med = np.full((n_dates, n_cells), np.nan, dtype=np.float32)
+    for di, d in enumerate(all_dates):
+        idx = date_to_pass_idxs[d]
+        if idx:
+            with np.errstate(invalid="ignore"):
+                daily_med[di] = np.nanmedian(np.where(valid[idx], bt_mat[idx], np.nan), axis=0)
+    base = np.nanmedian(daily_med, axis=0)
+    with np.errstate(invalid="ignore"):
+        mad = np.nanmedian(np.abs(daily_med - base[None, :]), axis=0)
+    enough = np.sum(np.isfinite(daily_med), axis=0) >= min_days_for_mad
+    allowed = np.maximum(mad_z_threshold * 1.4826 * mad, min_deviation_k)
+    allowed[~enough] = np.inf
+    selected = np.full((n_dates, n_cells), np.nan, dtype=np.float32)
+    for di, d in enumerate(all_dates):
+        idx = date_to_pass_idxs[d]
+        if not idx:
+            continue
+        candidates = np.where(valid[idx], bt_mat[idx], np.nan)
+        if enable_temporal_filter:
+            candidates = np.where(np.abs(candidates - base[None, :]) <= allowed[None, :], candidates, np.nan)
+        with np.errstate(all="ignore"):
+            selected[di] = np.nanmin(candidates, axis=0)
+    counts = np.sum(np.isfinite(selected), axis=0)
+    with np.errstate(invalid="ignore"):
+        means = np.nanmean(selected, axis=0)
+    max_cov = int(np.max(counts)) if counts.size else 0
+    eligible = np.flatnonzero((counts >= max(1, int(math.ceil(max_cov * 0.5)))) & np.isfinite(means))
+    if not eligible.size:
+        eligible = np.flatnonzero(np.isfinite(means))
+    if not eligible.size:
+        return {}, {}
+    result = []
+    for ci in (int(eligible[np.argmin(means[eligible])]), int(eligible[np.argmax(means[eligible])])):
+        mk = float(means[ci])
+        daily_values = selected[:, ci]
+        finite_daily = daily_values[np.isfinite(daily_values)]
+        daily_details = []
+        for di, d in enumerate(all_dates):
+            idx = date_to_pass_idxs[d]
+            values = np.where(valid[idx, ci], bt_mat[idx, ci], np.nan) if idx else np.empty(0)
+            if idx and enable_temporal_filter:
+                values = np.where(np.abs(values - base[ci]) <= allowed[ci], values, np.nan)
+            if values.size and np.any(np.isfinite(values)):
+                chosen_local = int(np.nanargmin(values))
+                rec = pass_records[idx[chosen_local]]
+                daily_details.append({
+                    "date": d,
+                    "status": "ok",
+                    "bt_k": round(float(values[chosen_local]), 2),
+                    "bt_c": round(float(values[chosen_local]) - KELVIN_TO_CELSIUS_OFFSET, 2),
+                    "overpass_utc": rec.get("overpass_utc"),
+                    "pair_key": rec.get("pair_key"),
+                    "zenith_deg": None,
+                    "qf_value": None,
+                    "qf_is_good": None,
+                    "rejected": [],
+                })
+            else:
+                daily_details.append({"date": d, "status": "no_data", "bt_k": None, "bt_c": None, "rejected": []})
+        result.append({
+            "cell_index": ci, "lat": round(float(grid["cell_lat"][ci]), 5),
+            "lon": round(float(grid["cell_lon"][ci]), 5),
+            "distance_km": round(float(grid["cell_dist_km"][ci]), 3),
+            "valid_days": int(counts[ci]), "total_days": n_dates,
+            "mean_bt_k": round(mk, 2), "mean_bt_c": round(mk - KELVIN_TO_CELSIUS_OFFSET, 2),
+            "min_daily_c": round(float(np.min(finite_daily)) - KELVIN_TO_CELSIUS_OFFSET, 2),
+            "max_daily_c": round(float(np.max(finite_daily)) - KELVIN_TO_CELSIUS_OFFSET, 2),
+            "std_bt_k": round(float(np.std(finite_daily)), 2),
+            "exact_native_grid": True,
+            "daily_details": daily_details,
+        })
+    return result[0], result[1]
+
+
 def run_multiday_query(
     *,
     data_dir: Path | str,
@@ -739,7 +900,9 @@ def run_multiday_query(
             f"在 {start_date} ~ {end_date}、坐标 ({lat:.4f}, {lon:.4f}) 未检索到 {sat_label} 的任何夜间配对数据。"
         )
 
-    grid = build_local_grid(lat, lon, window_radius_km=window_radius_km, spacing_km=GRID_SPACING_KM)
+    # Preserve 375 m detail for local windows while bounding broad-area grids.
+    grid_spacing_km = max(GRID_SPACING_KM, window_radius_km / MAX_GRID_HALF_CELLS)
+    grid = build_local_grid(lat, lon, window_radius_km=window_radius_km, spacing_km=grid_spacing_km)
     base_session = auth.get_session() if effective_fetch_mode == "range" else None
     data_dir_path = Path(data_dir)
     data_dir_path.mkdir(parents=True, exist_ok=True)
@@ -748,6 +911,10 @@ def run_multiday_query(
     lock = threading.Lock()
     completed = 0
     total_dl = 0
+    range_payload_bytes = 0
+    range_failed_bytes = 0
+    range_retry_bytes = 0
+    full_file_bytes = 0
     total_full = 0
     total_reqs = 0
     fallback_passes = 0
@@ -761,7 +928,7 @@ def run_multiday_query(
         geo_lat = np.asarray(ds_geo_full["latitude"].values, dtype=np.float64)
         geo_lon = np.asarray(ds_geo_full["longitude"].values, dtype=np.float64)
         r375, c375, _ = find_nearest_pixel(geo_lat, geo_lon, lat, lon)
-        margin = max(35, min(120, int(math.ceil(window_radius_km / 0.30)) + 8))
+        margin = max(35, int(math.ceil(window_radius_km / 0.30)) + 8)
         nrows, ncols = geo_lat.shape
         r0, r1 = max(0, r375 - margin), min(nrows, r375 + margin + 1)
         c0, c1 = max(0, c375 - margin), min(ncols, c375 + margin + 1)
@@ -804,13 +971,18 @@ def run_multiday_query(
         return xr.Dataset(obs_vars), ds_geo_crop
 
     def _process_one(pair: GranulePair) -> dict[str, Any] | None:
-        nonlocal total_dl, total_full, total_reqs, fallback_passes, cleaned_files, cache_hits, cache_misses
+        nonlocal total_dl, range_payload_bytes, range_failed_bytes, range_retry_bytes, full_file_bytes
+        nonlocal total_full, total_reqs, fallback_passes, cleaned_files, cache_hits, cache_misses
         pass_date = (pair.overpass_utc or "")[:10]
         mapped: dict[str, Any] | None = None
         used_range = False
         pass_dl = 0
         pass_full = 0
         pass_reqs = 0
+        failed_range_b = 0
+        range_attempt_b = 0
+        range_attempt_requests = 0
+        range_attempt_retry_b = 0
 
         # Check local patch cache first (0 bytes downloaded!)
         cached = patch_cache.load(
@@ -864,6 +1036,9 @@ def run_multiday_query(
                     target_lon=lon,
                     window_radius_km=window_radius_km,
                 )
+                range_attempt_b = int(tr["bytes_downloaded"])
+                range_attempt_requests = int(tr["num_requests"])
+                range_attempt_retry_b = int(tr.get("range_retry_bytes", 0))
                 try:
                     patch_cache.save(
                         satellite=pair.satellite,
@@ -885,12 +1060,21 @@ def run_multiday_query(
                     target_lon=lon,
                     window_radius_km=window_radius_km,
                 )
-                pass_dl = int(tr["bytes_downloaded"])
+                pass_dl = range_attempt_b
                 pass_full = int(tr["full_size_bytes"])
-                pass_reqs = int(tr["num_requests"])
+                pass_reqs = range_attempt_requests
                 used_range = True
             except Exception as exc:
+                failed_traffic = get_range_traffic_stats(exc)
+                failed_range_b = max(range_attempt_b, int(failed_traffic.get("bytes_downloaded", 0)))
+                failed_range_requests = max(range_attempt_requests, int(failed_traffic.get("num_requests", 0)))
+                failed_retry_b = max(range_attempt_retry_b, int(failed_traffic.get("retry_payload_bytes", 0)))
+                pass_dl += failed_range_b
+                pass_reqs += failed_range_requests
                 with lock:
+                    range_payload_bytes += failed_range_b
+                    range_failed_bytes += failed_range_b
+                    range_retry_bytes += failed_retry_b
                     fallback_passes += 1
                     warnings.append(f"{pair.pair_key} 分片失败，已回退整文件下载：{exc}")
 
@@ -947,6 +1131,8 @@ def run_multiday_query(
                     )
             except Exception as exc:
                 with lock:
+                    total_dl += failed_range_b
+                    total_reqs += pass_reqs
                     warnings.append(f"{pair.pair_key} 读取失败，已跳过：{exc}")
                 return None
             finally:
@@ -964,6 +1150,11 @@ def run_multiday_query(
             total_dl += pass_dl
             total_full += pass_full
             total_reqs += pass_reqs
+            if used_range:
+                range_payload_bytes += pass_dl
+                range_retry_bytes += range_attempt_retry_b
+            else:
+                full_file_bytes += max(0, pass_dl - failed_range_b)
 
         return {
             "date": pass_date,
@@ -1051,6 +1242,37 @@ def run_multiday_query(
         max_zenith=max_zenith,
     )
 
+    if progress_cb:
+        progress_cb({
+            "phase": "extrema",
+            "message": "正在用全范围 375 米像元计算多日平均极值（读取本地缓存，不重复下载）…",
+            "completed_passes": total_passes,
+            "total_passes": total_passes,
+            "downloaded_mb": round(total_dl / (1024 * 1024), 2),
+        })
+    exact_grid = build_local_grid(lat, lon, window_radius_km=window_radius_km, spacing_km=GRID_SPACING_KM)
+    exact_cold, exact_warm = exact_extrema_from_cache(
+        grid=exact_grid, all_dates=all_dates, pass_records=pass_records,
+        patch_cache=patch_cache, target_lat=lat, target_lon=lon,
+        window_radius_km=window_radius_km, min_bt_c=min_bt_c, max_bt_c=max_bt_c,
+        filter_bad_qf=filter_bad_qf, enable_temporal_filter=enable_temporal_filter,
+        mad_z_threshold=mad_z_threshold, min_deviation_k=min_deviation_k,
+        min_days_for_mad=4, max_zenith=max_zenith,
+        progress_cb=progress_cb,
+    )
+    if exact_cold:
+        agg["coldest_mean"] = exact_cold
+        agg["warmest_mean"] = exact_warm
+        for di, daily in enumerate(agg["daily"]):
+            daily["coldest_mean"] = exact_cold["daily_details"][di]
+            daily["warmest_mean"] = exact_warm["daily_details"][di]
+        agg["coldest_mean"].pop("daily_details", None)
+        agg["warmest_mean"].pop("daily_details", None)
+        agg["extrema_grid_spacing_km"] = GRID_SPACING_KM
+        agg["extrema_grid_cell_count"] = exact_grid["n_cells"]
+    else:
+        raise VIIRSError("未能从本地缓存完成全范围 375 米像元极值计算，请重新执行查询。")
+
     source_used = "+".join(sorted(sources_used_set)) if sources_used_set else "unknown"
     saved_pct = round((1.0 - total_dl / total_full) * 100.0, 2) if total_full > 0 else 0.0
 
@@ -1111,10 +1333,15 @@ def run_multiday_query(
             "fetch_mode": effective_fetch_mode,
             "bytes_downloaded": total_dl,
             "downloaded_mb": round(total_dl / (1024 * 1024), 2),
+            "range_payload_bytes": range_payload_bytes,
+            "range_failed_bytes": range_failed_bytes,
+            "range_retry_bytes": range_retry_bytes,
+            "full_file_download_bytes": full_file_bytes,
             "full_size_bytes": total_full,
             "full_size_mb": round(total_full / (1024 * 1024), 2),
             "saved_pct": saved_pct,
             "num_requests": total_reqs,
+            "range_request_attempts": total_reqs,
             "fallback_passes": fallback_passes,
             "cache_hits": cache_hits,
             "cache_misses": cache_misses,

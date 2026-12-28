@@ -129,7 +129,7 @@
                 <input type="number" id="inputZenith" step="1" min="1" max="80" value="30" required />
               </div>
               <div class="field">
-                <label for="inputRadius">搜索半径 (km)</label>
+                <label for="inputRadius">搜索半径 (km) <span class="hint">最大 100 km</span></label>
                 <input type="number" id="inputRadius" step="0.5" min="0.5" max="100" value="2.5" required />
               </div>
             </div>
@@ -352,7 +352,7 @@
               <span>卫星：<code id="metaSatellites">--</code></span>
               <span>模式：<code id="metaMode">--</code></span>
               <span>角度阈值：<code id="metaZenith">--</code></span>
-              <span>流量：<code id="metaTraffic">--</code></span>
+              <span>流量：<code id="metaTraffic" title="Range 统计包含失败状态响应和重试响应；整文件按已完成下载文件大小计。Earthdata 下载器内部未暴露的重试流量无法单独计入。">--</code></span>
               <span>产品：<code id="metaProducts">--</code></span>
               <span>轨次：<code id="metaPassCount">--</code></span>
             </div>
@@ -493,23 +493,30 @@
               <span>中心：<code id="mdMetaCoord">--</code></span>
               <span>网格：<code id="mdMetaGrid">--</code></span>
               <span>异常剔除：<code id="mdMetaOutliers">--</code></span>
-              <span>流量：<code id="mdMetaTraffic">--</code></span>
+              <span>流量：<code id="mdMetaTraffic" title="Range 统计包含失败状态响应和重试响应；整文件按已完成下载文件大小计。Earthdata 下载器内部未暴露的重试流量无法单独计入。">--</code></span>
               <span>产品：<code id="mdMetaProduct">--</code></span>
             </div>
           </div>
 
           <!-- 2D 空间均温分布热力图 -->
-          <div class="card">
+          <div class="card" id="heatmapCard">
             <div class="card-header">
               <div>
-                <h2>窗口内 375m 网格多日平均亮温分布</h2>
-                <p class="card-subtitle">点击网格固定像元信息，再点同一网格关闭；点击其他网格切换 · ● 中心点 · ▼ 平均最低 · ▲ 平均最高</p>
+                <h2>窗口内多日平均亮温分布</h2>
+                <p class="card-subtitle">颜色表示网格采样点的多日均温，不是整格面积平均。点击网格可逐级放大；达到 375 m 且不超过 100×100 网格后显示逐像元图 · ● 中心点 · ▼ 平均最低 · ▲ 平均最高</p>
               </div>
               <div id="heatmapLegend" class="heatmap-legend"></div>
             </div>
             <div class="heatmap-wrap">
               <div id="mdHeatmapGrid" class="md-heatmap-grid"></div>
               <div id="mdHeatmapTooltip" class="heatmap-tooltip hidden"></div>
+            </div>
+            <div class="heatmap-navigation">
+              <span id="heatmapBreadcrumb" class="card-subtitle"></span>
+              <div class="heatmap-nav-actions">
+                <button type="button" id="heatmapFullWidthBtn" class="btn btn-secondary btn-sm" title="展开后移除图表内部的水平裁切，让整张网格进入页面滚动范围，方便 Firefox 截取节点。">展开完整图</button>
+                <button type="button" id="heatmapBackBtn" class="btn btn-secondary btn-sm hidden">返回上一级</button>
+              </div>
             </div>
           </div>
 
