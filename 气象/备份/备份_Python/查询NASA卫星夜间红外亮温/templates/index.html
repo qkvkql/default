@@ -390,7 +390,15 @@
             <div class="heatmap-navigation">
               <span id="singleHeatmapBreadcrumb" class="card-subtitle"></span>
               <div class="heatmap-nav-actions">
-                <button type="button" id="singleHeatmapExportHtmlBtn" class="btn btn-secondary btn-sm">导出当前热力图 HTML</button>
+                <div class="heatmap-coordinate-match">
+                  <label for="singleHeatmapMatchCoord">搜索坐标</label>
+                  <input id="singleHeatmapMatchCoord" type="text" inputmode="decimal" placeholder="纬度, 经度" aria-label="单日热力图搜索坐标，纬度、经度" />
+                  <button type="button" id="singleHeatmapMatchBtn" class="btn btn-secondary btn-sm">定位像元</button>
+                </div>
+                <label class="heatmap-export-size" for="singleHeatmapExportMaxDim">导出边长上限
+                  <input id="singleHeatmapExportMaxDim" type="number" min="51" max="600" step="1" value="201" />
+                </label>
+                <button type="button" id="singleHeatmapExportHtmlBtn" class="btn btn-secondary btn-sm" title="搜索坐标留空时以初始查询坐标为中心；填写时以搜索坐标为中心。导出 375 米分辨率静态 HTML。">导出目标像元周边 HTML</button>
                 <button type="button" id="singleHeatmapBackBtn" class="btn btn-secondary btn-sm hidden">返回上一级</button>
                 <button type="button" id="singleHeatmapFullWidthBtn" class="btn btn-secondary btn-sm" aria-pressed="false" title="展开后移除图表内部的水平裁切，让整张网格进入页面滚动范围，方便 Firefox 截取节点。">展开完整图</button>
               </div>

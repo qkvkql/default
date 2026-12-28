@@ -222,6 +222,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not (0.5 <= window_radius_km <= 100.0):
             return jsonify({"error": "搜索半径 window_radius_km 必须在 0.5 到 100 km 之间。"}), 400
 
+        heatmap_grid_spacing_km = payload.get("heatmap_grid_spacing_km")
+        if heatmap_grid_spacing_km is not None:
+            try:
+                heatmap_grid_spacing_km = float(heatmap_grid_spacing_km)
+            except (TypeError, ValueError):
+                return jsonify({"error": "heatmap_grid_spacing_km 必须是有效数字。"}), 400
+            if not (0.375 <= heatmap_grid_spacing_km <= 10.0):
+                return jsonify({"error": "heatmap_grid_spacing_km 必须在 0.375 到 10 km 之间。"}), 400
+
         try:
             service: VIIRSQueryService = app.extensions["viirs_service"]
             result = service.query(
@@ -234,6 +243,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 keep_files=keep_files,
                 fetch_mode=fetch_mode,
                 window_radius_km=window_radius_km,
+                heatmap_grid_spacing_km=heatmap_grid_spacing_km,
             )
         except EarthdataAuthError as exc:
             return jsonify({"error": str(exc), "error_type": "auth"}), 401

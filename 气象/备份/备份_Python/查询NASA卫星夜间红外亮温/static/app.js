@@ -1035,16 +1035,16 @@
     return 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
   }
 
-  function matchCoordinateToPixel() {
-    const parsed = parseCoordPair($("heatmapMatchCoord").value);
+  function matchCoordinateToPixel(coordInputId = "heatmapMatchCoord") {
+    const parsed = parseCoordPair($(coordInputId).value);
     if (!parsed) {
       showError("请输入有效坐标，格式为“纬度, 经度”。", "坐标格式错误");
       return;
     }
     const base = heatmapViewStack.length ? heatmapViewStack[0] : currentResult;
     const q = base?.query;
-    if (base?.query_type !== "multiday" || !q) {
-      showError("请先打开一条多日平均查询结果，再进行坐标匹配。", "没有可匹配的查询");
+    if (!["multiday", "single"].includes(base?.query_type) || !q) {
+      showError("请先打开一张单日或多日平均热力图，再进行坐标匹配。", "没有可匹配的查询");
       return;
     }
     const distance = haversineKm(Number(q.lat), Number(q.lon), parsed.lat, parsed.lon);
@@ -1069,6 +1069,16 @@
     $("inputLon").value = pixelLon;
     $("coordPaste").value = `${pixelLat}, ${pixelLon}`;
     $("inputRadius").value = 0.5;
+    if (base.query_type === "single") {
+      $("inputDate").value = q.date || "";
+      $("selectMode").value = q.mode || "auto";
+      $("inputZenith").value = q.max_zenith ?? 30;
+      setSelectedSatellites(q.satellites || base.satellites_used || ["noaa20"]);
+      heatmapDrilldownPending = true;
+      setQueryMode("single");
+      runQuery();
+      return;
+    }
     $("inputStartDate").value = q.start_date;
     $("inputEndDate").value = q.end_date;
     $("selectModeMulti").value = q.mode || "auto";
@@ -1225,6 +1235,85 @@
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function exportCoordinateCenteredSingleHeatmapHtml() {
+    const rawCoordinate = $("singleHeatmapMatchCoord").value.trim();
+    const parsed = rawCoordinate ? parseCoordPair(rawCoordinate) : null;
+    if (rawCoordinate && !parsed) {
+      showError("请输入有效坐标，格式为“纬度, 经度”。", "坐标格式错误");
+      return;
+    }
+    const base = heatmapViewStack.length ? heatmapViewStack[0] : currentResult;
+    const q = base?.query;
+    if (base?.query_type !== "single" || !q) {
+      showError("请先打开一条单日查询结果，再导出目标像元周边图。", "没有可导出的查询");
+      return;
+    }
+    const target = parsed || { lat: Number(q.lat), lon: Number(q.lon) };
+    const targetRadius = Number(q.window_radius_km || 0);
+    const distance = haversineKm(Number(q.lat), Number(q.lon), target.lat, target.lon);
+    if (distance > targetRadius + 1e-6) {
+      showError(`输入坐标距原查询中心 ${fmtNum(distance, 2)} km，超出搜索半径 ${fmtNum(targetRadius, 2)} km。`, "坐标超出搜索范围");
+      return;
+    }
+    const maxDim = Number($("singleHeatmapExportMaxDim").value);
+    if (!Number.isInteger(maxDim) || maxDim < 51 || maxDim > 600) {
+      showError("导出边长上限需为 51 到 600 之间的整数。", "参数错误");
+      return;
+    }
+    const maxRadiusForSize = Math.floor((maxDim - 1) / 2) * 0.375;
+    const exportRadius = Math.max(0.5, Math.min(targetRadius, maxRadiusForSize));
+    const kmLat = 111.32;
+    const kmLon = kmLat * Math.max(0.05, Math.cos(Number(q.lat) * Math.PI / 180));
+    const dLatKm = (target.lat - Number(q.lat)) * kmLat;
+    const dLonKm = (((target.lon - Number(q.lon) + 540) % 360) - 180) * kmLon;
+    const pixelLat = Number(q.lat) + Math.round(dLatKm / 0.375) * 0.375 / kmLat;
+    const pixelLon = ((Number(q.lon) + Math.round(dLonKm / 0.375) * 0.375 / kmLon + 540) % 360) - 180;
+    clearError();
+    setLoading(true);
+    $("loadingSubtitle").textContent = `正在生成以目标像元为中心的单日 375 米热力图（半径 ${fmtNum(exportRadius, 3)} km）…`;
+    try {
+      await startSystemNetworkPolling();
+      const response = await fetch("/api/query", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lat: pixelLat,
+          lon: pixelLon,
+          date: q.date,
+          mode: q.mode || "auto",
+          satellites: q.satellites || base.satellites_used || ["noaa20"],
+          max_zenith: q.max_zenith ?? 30,
+          window_radius_km: exportRadius,
+          keep_files: false,
+          fetch_mode: q.fetch_mode || "range",
+          heatmap_grid_spacing_km: 0.375,
+          drilldown: true,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || `HTTP ${response.status}`);
+      await loadAnnotations();
+      exportCurrentHeatmapHtml(result, {
+        coordinate_source: parsed ? "heatmap_coordinate" : "initial_query_coordinate",
+        input_lat: target.lat,
+        input_lon: target.lon,
+        pixel_lat: pixelLat,
+        pixel_lon: pixelLon,
+        pixel_spacing_km: 0.375,
+        requested_radius_km: targetRadius,
+        exported_map_radius_km: exportRadius,
+        requested_max_grid_dimension: maxDim,
+        actual_grid_shape: result.single_heatmap?.grid_shape,
+        original_query_center: { lat: q.lat, lon: q.lon },
+        satellites: q.satellites || base.satellites_used || [],
+      });
+    } catch (err) {
+      showError(`生成单日目标像元热力图失败：${err.message || err}`, "导出失败");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function exportCoordinateCenteredHeatmapHtml() {
@@ -1917,7 +2006,8 @@
     });
     $("heatmapMatchBtn").addEventListener("click", matchCoordinateToPixel);
     $("heatmapExportHtmlBtn").addEventListener("click", exportCoordinateCenteredHeatmapHtml);
-    $("singleHeatmapExportHtmlBtn").addEventListener("click", () => exportCurrentHeatmapHtml(currentResult));
+    $("singleHeatmapMatchBtn").addEventListener("click", () => matchCoordinateToPixel("singleHeatmapMatchCoord"));
+    $("singleHeatmapExportHtmlBtn").addEventListener("click", exportCoordinateCenteredSingleHeatmapHtml);
     $("singleHeatmapFullWidthBtn").addEventListener("click", () => {
       const expanded = document.documentElement.classList.toggle("heatmap-screenshot-mode");
       $("singleHeatmapWrap").classList.toggle("screenshot-expanded", expanded);
@@ -1936,6 +2026,12 @@
       if (ev.key === "Enter") {
         ev.preventDefault();
         matchCoordinateToPixel();
+      }
+    });
+    $("singleHeatmapMatchCoord").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        matchCoordinateToPixel("singleHeatmapMatchCoord");
       }
     });
     $("btnClearPatchCache").addEventListener("click", async () => {

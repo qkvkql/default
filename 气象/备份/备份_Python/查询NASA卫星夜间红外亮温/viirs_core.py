@@ -652,8 +652,10 @@ def analyze_pass_datasets(
     }
 
 
-def _new_single_heatmap(lat: float, lon: float, radius_km: float) -> dict[str, Any]:
-    spacing = max(0.375, radius_km / 100.0)
+def _new_single_heatmap(
+    lat: float, lon: float, radius_km: float, spacing_km: float | None = None
+) -> dict[str, Any]:
+    spacing = max(0.375, float(spacing_km)) if spacing_km is not None else max(0.375, radius_km / 100.0)
     half = max(1, int(math.ceil(radius_km / spacing)))
     offsets = np.arange(-half, half + 1, dtype=np.float64) * spacing
     dx, dy = np.meshgrid(offsets, offsets)
@@ -1026,6 +1028,7 @@ class VIIRSQueryService:
         keep_files: bool = False,
         fetch_mode: str = "range",
         window_radius_km: float = 2.5,
+        heatmap_grid_spacing_km: float | None = None,
     ) -> dict[str, Any]:
         import earthaccess
 
@@ -1130,7 +1133,9 @@ class VIIRSQueryService:
         patch_cache = PatchCache(self.data_dir / "patch_cache")
         cache_hits = 0
         cache_misses = 0
-        single_heatmap_acc = _new_single_heatmap(lat, lon, window_radius_km)
+        single_heatmap_acc = _new_single_heatmap(
+            lat, lon, window_radius_km, heatmap_grid_spacing_km
+        )
 
         for pair in pairs:
             downloaded_files: list[Path] = []
@@ -1383,6 +1388,7 @@ class VIIRSQueryService:
                 "keep_files": keep_files,
                 "fetch_mode": effective_fetch_mode,
                 "window_radius_km": window_radius_km,
+                "heatmap_grid_spacing_km": single_heatmap_acc["spacing"],
             },
             "source_used": chosen_source,
             "sources_by_satellite": sources_by_sat,
