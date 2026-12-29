@@ -26,7 +26,7 @@ from pogodaiklimat_scraper import (
 
 
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 5002
 PROJECT_DIR = Path(__file__).resolve().parent
 STATE_LOCK = threading.Lock()
 STATE = {

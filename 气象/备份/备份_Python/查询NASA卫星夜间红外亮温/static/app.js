@@ -1175,6 +1175,11 @@
       showError("当前没有可导出的亮温分布图。", "无法导出");
       return;
     }
+    const recommendedPass = isSingleHeatmap ? data.recommended : null;
+    const recommendedLowestC = recommendedPass?.window_min_c ?? recommendedPass?.center_bt_c;
+    const summaryMessage = isSingleHeatmap && recommendedPass
+      ? `优质轨次的窗口最低亮温为 ${fmtNum(recommendedLowestC, 2)}°C（${fmtNum(recommendedPass.window_min_lat, 5)}, ${fmtNum(recommendedPass.window_min_lon, 5)}）；${recommendedPass.selection_reason || data.summary_message || "--"}`
+      : (data.summary_message || heatmap.selection_rule || "");
     const payload = {
       query_type: data.query_type,
       shape: heatmap.grid_shape || [],
@@ -1188,7 +1193,7 @@
       sources_by_satellite: data.sources_by_satellite || {},
       source_used: data.source_used || null,
       products_used: data.products_used || {},
-      summary_message: data.summary_message || heatmap.selection_rule || "",
+      summary_message: summaryMessage,
       heatmap_selection_rule: heatmap.selection_rule || null,
       grid_spacing_km: heatmap.grid_spacing_km,
       extrema_grid_spacing_km: data.extrema_grid_spacing_km,

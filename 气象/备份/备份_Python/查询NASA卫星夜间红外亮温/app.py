@@ -601,6 +601,6 @@ app = create_app()
 
 if __name__ == "__main__":
     host = os.getenv("FLASK_HOST", "127.0.0.1")
-    port = int(os.getenv("FLASK_PORT", "5000"))
+    port = int(os.getenv("FLASK_PORT", "5004"))
     print(f"Starting NOAA-20 / VIIRS I5 BT Web App at http://{host}:{port}")
     app.run(host=host, port=port, debug=False)

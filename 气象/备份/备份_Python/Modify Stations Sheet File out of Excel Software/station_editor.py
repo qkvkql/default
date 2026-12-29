@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Overall Configurat
 from my_stations_metadata import get_my_stations_metadata_path, set_my_stations_metadata_path
 
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 5003
 WRITE_LOCK = threading.Lock()
 REQUIRED_HEADERS = ("min", "max", "avg")
 IDENTITY_HEADERS = ("id", "serial_id", "USAF", "rp5", "WBAN", "cn_name", "level1", "country")
