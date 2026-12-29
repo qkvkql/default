@@ -300,14 +300,14 @@ public partial class MainWindow : Window
                 Name = "Station Sheet Editor",
                 FolderPath = @"D:\文档\Python\Modify Stations Sheet File out of Excel Software",
                 Command = "python station_editor.py",
-                Port = 8765
+                Port = 5003
             },
             new()
             {
                 Name = "Pogodaiklimat Scraper",
                 FolderPath = @"D:\文档\Python\Get daily min&max&avg from pogodaiklimat summary",
                 Command = "py web_console.py",
-                Port = 8765
+                Port = 5002
             },
             new()
             {
@@ -317,6 +317,14 @@ public partial class MainWindow : Window
                 Port = 5001,
                 BrowserUrl = "http://127.0.0.1:5001",
                 PreferFirefox = true
+            },
+            new()
+            {
+                Name = "NASA VIIRS Nighttime IR BT",
+                FolderPath = @"D:\文档\Python\查询NASA卫星夜间红外亮温",
+                Command = "python app.py",
+                Port = 5004,
+                BrowserUrl = "http://127.0.0.1:5004/"
             }
         };
     }
