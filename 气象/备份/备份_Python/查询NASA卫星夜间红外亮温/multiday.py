@@ -97,10 +97,7 @@ def build_local_grid(
     grid_lat = np.clip(grid_lat, -90.0, 90.0)
 
     dist_km = haversine_km(grid_lat, grid_lon, target_lat, target_lon)
-    if half_cells is not None:
-        inside_mask = np.ones(dist_km.shape, dtype=bool)
-    else:
-        inside_mask = dist_km <= (window_radius_km + 1e-6)
+    inside_mask = dist_km <= (window_radius_km + 1e-6)
 
     if (
         clip_center_lat is not None

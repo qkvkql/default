@@ -674,10 +674,7 @@ def _new_single_heatmap(
     cell_lat = np.clip(lat + dy / 111.32, -90.0, 90.0)
     cell_lon = ((lon + dx / (111.32 * cos_lat) + 180.0) % 360.0) - 180.0
     dist = haversine_km(cell_lat, cell_lon, lat, lon)
-    if half_cells is not None:
-        inside = np.ones(dist.shape, dtype=bool)
-    else:
-        inside = dist <= radius_km + 1e-6
+    inside = dist <= radius_km + 1e-6
     if (
         clip_center_lat is not None
         and clip_center_lon is not None
