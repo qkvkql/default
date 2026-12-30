@@ -68,6 +68,18 @@ class LocalStorage:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS saved_date_ranges (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
             conn.commit()
 
     # -------------------- Heatmap Annotations --------------------
@@ -102,6 +114,40 @@ class LocalStorage:
     def delete_annotation(self, annotation_id: int) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM map_annotations WHERE id = ?", (annotation_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    # -------------------- Saved Date Ranges --------------------
+
+    def list_date_ranges(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, start_date, end_date, created_at, updated_at FROM saved_date_ranges ORDER BY id DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_date_range(self, name: str, start_date: str, end_date: str) -> dict[str, Any]:
+        now = _utc_now_iso()
+        clean_name = name.strip()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO saved_date_ranges (name, start_date, end_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (clean_name, start_date.strip(), end_date.strip(), now, now),
+            )
+            conn.commit()
+            range_id = int(cur.lastrowid)
+        return {
+            "id": range_id,
+            "name": clean_name,
+            "start_date": start_date.strip(),
+            "end_date": end_date.strip(),
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def delete_date_range(self, range_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM saved_date_ranges WHERE id = ?", (range_id,))
             conn.commit()
             return cur.rowcount > 0
 

@@ -653,17 +653,40 @@ def analyze_pass_datasets(
 
 
 def _new_single_heatmap(
-    lat: float, lon: float, radius_km: float, spacing_km: float | None = None
+    lat: float,
+    lon: float,
+    radius_km: float,
+    spacing_km: float | None = None,
+    *,
+    half_cells: int | None = None,
+    clip_center_lat: float | None = None,
+    clip_center_lon: float | None = None,
+    clip_radius_km: float | None = None,
 ) -> dict[str, Any]:
     spacing = max(0.375, float(spacing_km)) if spacing_km is not None else max(0.375, radius_km / 100.0)
-    half = max(1, int(math.ceil(radius_km / spacing)))
+    if half_cells is not None:
+        half = max(1, int(half_cells))
+    else:
+        half = max(1, int(math.ceil(radius_km / spacing)))
     offsets = np.arange(-half, half + 1, dtype=np.float64) * spacing
     dx, dy = np.meshgrid(offsets, offsets)
     cos_lat = max(0.05, math.cos(math.radians(lat)))
     cell_lat = np.clip(lat + dy / 111.32, -90.0, 90.0)
     cell_lon = ((lon + dx / (111.32 * cos_lat) + 180.0) % 360.0) - 180.0
     dist = haversine_km(cell_lat, cell_lon, lat, lon)
-    inside = dist <= radius_km + 1e-6
+    if half_cells is not None:
+        inside = np.ones(dist.shape, dtype=bool)
+    else:
+        inside = dist <= radius_km + 1e-6
+    if (
+        clip_center_lat is not None
+        and clip_center_lon is not None
+        and clip_radius_km is not None
+    ):
+        clip_dist = haversine_km(cell_lat, cell_lon, clip_center_lat, clip_center_lon)
+        inside &= clip_dist <= clip_radius_km + 1e-6
+        if not inside[half, half] and clip_dist[half, half] <= clip_radius_km + spacing * 0.6:
+            inside[half, half] = True
     rows, cols = np.where(inside)
     return {
         "shape": dx.shape,
@@ -672,6 +695,7 @@ def _new_single_heatmap(
         "cell_lat": cell_lat[rows, cols],
         "cell_lon": cell_lon[rows, cols],
         "cell_dist": dist[rows, cols],
+        "max_cell_dist": float(np.max(dist[rows, cols])) if rows.size else float(radius_km),
         "rows": rows,
         "cols": cols,
         "inside": inside,
@@ -680,6 +704,9 @@ def _new_single_heatmap(
         "lat": lat,
         "lon": lon,
         "radius": radius_km,
+        "clip_center_lat": clip_center_lat,
+        "clip_center_lon": clip_center_lon,
+        "clip_radius_km": clip_radius_km,
     }
 
 
@@ -690,13 +717,23 @@ def _add_single_heatmap_pass(
     geo_lat_full = np.asarray(ds_geo["latitude"].values, dtype=np.float64)
     geo_lon_full = np.asarray(ds_geo["longitude"].values, dtype=np.float64)
     r_center, c_center, _ = find_nearest_pixel(geo_lat_full, geo_lon_full, acc["lat"], acc["lon"])
-    margin = max(35, int(math.ceil(acc["radius"] / 0.30)) + 8)
+    search_r = max(float(acc["radius"]), float(acc.get("max_cell_dist", acc["radius"])))
+    margin = max(35, int(math.ceil(search_r / 0.30)) + 8)
     r0, r1 = max(0, r_center - margin), min(geo_lat_full.shape[0], r_center + margin + 1)
     c0, c1 = max(0, c_center - margin), min(geo_lat_full.shape[1], c_center + margin + 1)
     lat_arr = geo_lat_full[r0:r1, c0:c1]
     lon_arr = geo_lon_full[r0:r1, c0:c1]
     valid = np.isfinite(lat_arr) & np.isfinite(lon_arr) & (lat_arr >= -90) & (lat_arr <= 90)
-    valid &= haversine_km(lat_arr, lon_arr, acc["lat"], acc["lon"]) <= acc["radius"] + 0.5
+    valid &= haversine_km(lat_arr, lon_arr, acc["lat"], acc["lon"]) <= search_r + 0.5
+    if (
+        acc.get("clip_center_lat") is not None
+        and acc.get("clip_center_lon") is not None
+        and acc.get("clip_radius_km") is not None
+    ):
+        valid &= (
+            haversine_km(lat_arr, lon_arr, acc["clip_center_lat"], acc["clip_center_lon"])
+            <= acc["clip_radius_km"] + 0.5
+        )
     rr, cc = np.where(valid)
     if rr.size == 0:
         return
@@ -1029,84 +1066,137 @@ class VIIRSQueryService:
         fetch_mode: str = "range",
         window_radius_km: float = 2.5,
         heatmap_grid_spacing_km: float | None = None,
+        grid_half_cells: int | None = None,
+        clip_center_lat: float | None = None,
+        clip_center_lon: float | None = None,
+        clip_radius_km: float | None = None,
+        cache_only: bool = False,
     ) -> dict[str, Any]:
         import earthaccess
 
         selected_satellites = normalize_satellites(satellites)
-        auth = earthdata_login_noninteractive()
         effective_fetch_mode = "download" if keep_files else (fetch_mode if fetch_mode in {"range", "download"} else "range")
-
-        temporal = (f"{target_date}T00:00:00Z", f"{target_date}T23:59:59Z")
         base_source_order = choose_source_order(target_date, mode)
+
+        from patch_cache import PatchCache
+        patch_cache = PatchCache(self.data_dir / "patch_cache")
+        cache_load_lat = clip_center_lat if clip_center_lat is not None else lat
+        cache_load_lon = clip_center_lon if clip_center_lon is not None else lon
+        cache_load_radius = clip_radius_km if clip_radius_km is not None else window_radius_km
 
         pairs: list[GranulePair] = []
         warnings: list[str] = []
         sources_by_sat: dict[str, str] = {}
         products_by_sat: dict[str, dict[str, str]] = {}
         satellites_used: list[str] = []
+        cached_entries_by_pair: dict[tuple[str, str, str], dict[str, Any]] = {}
+        auth = None
 
-        for sat_id in selected_satellites:
-            sat_cfg = SATELLITE_CONFIGS[sat_id]
-            sat_label = sat_cfg["label"]
-            sat_products_map: dict[str, dict[str, str]] = sat_cfg["products"]
-            sat_source_order = [src for src in base_source_order if src in sat_products_map]
-
-            if not sat_source_order:
-                warnings.append(
-                    f"{sat_label} 无 {mode} 模式产品（支持：{'/'.join(sat_products_map.keys())}），已跳过"
-                )
-                continue
-
-            sat_matched: list[GranulePair] = []
-            sat_warnings: list[str] = []
-            for src in sat_source_order:
-                products = sat_products_map[src]
-                try:
-                    l1b_res = earthaccess.search_data(
-                        short_name=products["l1b"],
-                        point=(lon, lat),
-                        temporal=temporal,
-                        day_night_flag="night",
-                    )
-                    geo_res = earthaccess.search_data(
-                        short_name=products["geo"],
-                        point=(lon, lat),
-                        temporal=temporal,
-                        day_night_flag="night",
-                    )
-                except Exception as exc:
-                    raise VIIRSError(f"查询 NASA CMR ({sat_label} / {src}) 失败：{exc}") from exc
-
-                matched = pair_granules(
-                    l1b_res,
-                    geo_res,
+        if cache_only:
+            for sat_id in selected_satellites:
+                sat_cfg = SATELLITE_CONFIGS[sat_id]
+                sat_label = sat_cfg["label"]
+                sat_products_map: dict[str, dict[str, str]] = sat_cfg["products"]
+                sat_source_order = [src for src in base_source_order if src in sat_products_map]
+                entries = patch_cache.list_covering_entries(
                     satellite=sat_id,
-                    satellite_label=sat_label,
-                    source=src,
-                    products=products,
+                    sources=sat_source_order,
+                    start_date=target_date,
+                    end_date=target_date,
+                    target_lat=cache_load_lat,
+                    target_lon=cache_load_lon,
+                    window_radius_km=cache_load_radius,
                 )
-                if matched:
-                    sat_matched = matched
-                    sources_by_sat[sat_id] = src
-                    products_by_sat[sat_id] = products
+                if entries:
+                    first_src = entries[0]["source"]
+                    sources_by_sat[sat_id] = first_src
+                    products_by_sat[sat_id] = sat_products_map.get(first_src, {})
                     satellites_used.append(sat_id)
-                    break
-
-                sat_warnings.append(
-                    f"{src} 模式无完整配对轨次 (L1B={len(l1b_res)}, GEO={len(geo_res)})"
+                    for e in entries:
+                        p = GranulePair(
+                            pair_key=e["pair_key"],
+                            overpass_utc=e["overpass_utc"],
+                            l1b_granule=None,
+                            geo_granule=None,
+                            l1b_granule_id=e["pair_key"],
+                            geo_granule_id=e["pair_key"],
+                            satellite=sat_id,
+                            satellite_label=sat_label,
+                            source=e["source"],
+                            products=dict(sat_products_map.get(e["source"], {})),
+                        )
+                        pairs.append(p)
+                        cached_entries_by_pair[(sat_id, e["source"], e["pair_key"])] = e
+            if not pairs:
+                raise NoGranulesError(
+                    f"本地补丁缓存中未找到 {target_date} 覆盖该搜索范围的夜间轨次数据，未发起额外下载；请先以省流量模式重新执行原查询。"
                 )
+        else:
+            auth = earthdata_login_noninteractive()
+            temporal = (f"{target_date}T00:00:00Z", f"{target_date}T23:59:59Z")
 
-            if sat_matched:
-                pairs.extend(sat_matched)
-            elif sat_warnings:
-                warnings.append(f"{sat_label}：{'；'.join(sat_warnings)}")
+            for sat_id in selected_satellites:
+                sat_cfg = SATELLITE_CONFIGS[sat_id]
+                sat_label = sat_cfg["label"]
+                sat_products_map = sat_cfg["products"]
+                sat_source_order = [src for src in base_source_order if src in sat_products_map]
 
-        if not pairs:
-            sat_names = " / ".join(SATELLITE_CONFIGS[s]["label"] for s in selected_satellites)
-            raise NoGranulesError(
-                f"在 UTC 日期 {target_date}、坐标 ({lat:.4f}, {lon:.4f}) 未检索到 {sat_names} 的完整夜间过境配对数据。"
-                + (f" 详情：{'；'.join(warnings)}" if warnings else "")
-            )
+                if not sat_source_order:
+                    warnings.append(
+                        f"{sat_label} 无 {mode} 模式产品（支持：{'/'.join(sat_products_map.keys())}），已跳过"
+                    )
+                    continue
+
+                sat_matched: list[GranulePair] = []
+                sat_warnings: list[str] = []
+                for src in sat_source_order:
+                    products = sat_products_map[src]
+                    try:
+                        l1b_res = earthaccess.search_data(
+                            short_name=products["l1b"],
+                            point=(lon, lat),
+                            temporal=temporal,
+                            day_night_flag="night",
+                        )
+                        geo_res = earthaccess.search_data(
+                            short_name=products["geo"],
+                            point=(lon, lat),
+                            temporal=temporal,
+                            day_night_flag="night",
+                        )
+                    except Exception as exc:
+                        raise VIIRSError(f"查询 NASA CMR ({sat_label} / {src}) 失败：{exc}") from exc
+
+                    matched = pair_granules(
+                        l1b_res,
+                        geo_res,
+                        satellite=sat_id,
+                        satellite_label=sat_label,
+                        source=src,
+                        products=products,
+                    )
+                    if matched:
+                        sat_matched = matched
+                        sources_by_sat[sat_id] = src
+                        products_by_sat[sat_id] = products
+                        satellites_used.append(sat_id)
+                        break
+
+                    sat_warnings.append(
+                        f"{src} 模式无完整配对轨次 (L1B={len(l1b_res)}, GEO={len(geo_res)})"
+                    )
+
+                if sat_matched:
+                    pairs.extend(sat_matched)
+                elif sat_warnings:
+                    warnings.append(f"{sat_label}：{'；'.join(sat_warnings)}")
+
+            if not pairs:
+                sat_names = " / ".join(SATELLITE_CONFIGS[s]["label"] for s in selected_satellites)
+                raise NoGranulesError(
+                    f"在 UTC 日期 {target_date}、坐标 ({lat:.4f}, {lon:.4f}) 未检索到 {sat_names} 的完整夜间过境配对数据。"
+                    + (f" 详情：{'；'.join(warnings)}" if warnings else "")
+                )
 
         unique_sources = sorted(set(sources_by_sat.values()))
         chosen_source = "+".join(unique_sources) if unique_sources else "unknown"
@@ -1124,17 +1214,22 @@ class VIIRSQueryService:
         created_cache_dirs: set[Path] = set()
 
         http_session = None
-        if effective_fetch_mode == "range":
+        if not cache_only and effective_fetch_mode == "range" and auth is not None:
             from range_reader import fetch_pass_patch_via_range
 
             http_session = auth.get_session()
 
-        from patch_cache import PatchCache
-        patch_cache = PatchCache(self.data_dir / "patch_cache")
         cache_hits = 0
         cache_misses = 0
         single_heatmap_acc = _new_single_heatmap(
-            lat, lon, window_radius_km, heatmap_grid_spacing_km
+            lat,
+            lon,
+            window_radius_km,
+            heatmap_grid_spacing_km,
+            half_cells=grid_half_cells,
+            clip_center_lat=clip_center_lat,
+            clip_center_lon=clip_center_lon,
+            clip_radius_km=clip_radius_km,
         )
 
         for pair in pairs:
@@ -1147,14 +1242,29 @@ class VIIRSQueryService:
             cache_dir = self.data_dir / pair.satellite / pair.source / target_date
 
             # Check local patch cache first (0 bytes downloaded!)
-            cached = patch_cache.load(
-                satellite=pair.satellite,
-                source=pair.source,
-                pair_key=pair.pair_key,
-                target_lat=lat,
-                target_lon=lon,
-                window_radius_km=window_radius_km,
-            )
+            entry_info = cached_entries_by_pair.get((pair.satellite, pair.source, pair.pair_key))
+            if entry_info is not None:
+                cached = patch_cache.load_path(entry_info["path"])
+            else:
+                cached = patch_cache.load(
+                    satellite=pair.satellite,
+                    source=pair.source,
+                    pair_key=pair.pair_key,
+                    target_lat=lat,
+                    target_lon=lon,
+                    window_radius_km=window_radius_km,
+                )
+                if cached is None and (
+                    clip_center_lat is not None and clip_center_lon is not None and clip_radius_km is not None
+                ):
+                    cached = patch_cache.load(
+                        satellite=pair.satellite,
+                        source=pair.source,
+                        pair_key=pair.pair_key,
+                        target_lat=clip_center_lat,
+                        target_lon=clip_center_lon,
+                        window_radius_km=clip_radius_km,
+                    )
             if cached is not None:
                 ds_obs_c, ds_geo_c = cached
                 pass_res = analyze_pass_datasets(
@@ -1264,6 +1374,10 @@ class VIIRSQueryService:
                         f"[{pair.satellite_label}] 轨次 {pair.pair_key} 分片读取失败，已自动回退整文件下载：{exc}"
                     )
                     pass_res = None
+
+            if not pass_used_range and cache_only:
+                warnings.append(f"[{pair.satellite_label}] 轨次 {pair.pair_key} 不在本地补丁缓存中，已跳过（未下载）")
+                continue
 
             if not pass_used_range:
                 cache_dir.mkdir(parents=True, exist_ok=True)
@@ -1389,6 +1503,11 @@ class VIIRSQueryService:
                 "fetch_mode": effective_fetch_mode,
                 "window_radius_km": window_radius_km,
                 "heatmap_grid_spacing_km": single_heatmap_acc["spacing"],
+                "grid_half_cells": grid_half_cells,
+                "clip_center_lat": clip_center_lat,
+                "clip_center_lon": clip_center_lon,
+                "clip_radius_km": clip_radius_km,
+                "cache_only": cache_only,
             },
             "source_used": chosen_source,
             "sources_by_satellite": sources_by_sat,

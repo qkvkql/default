@@ -60,7 +60,71 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 14px 16px;
+}
+
+.header-storage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 320px;
+  max-width: 520px;
+  min-width: 240px;
+}
+
+.header-storage label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #b7cbd9;
+  line-height: 1.2;
+}
+
+.header-storage-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-storage-controls input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font: 12px var(--font-mono);
+}
+
+.header-storage-controls input::placeholder {
+  color: #9bb3c4;
+}
+
+.header-storage-controls input:focus {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.header-storage-controls .btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
+}
+
+.header-storage-controls .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.saved-date-range-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -4px;
+  margin-bottom: 10px;
 }
 
 .brand {
@@ -1345,6 +1409,7 @@ html.heatmap-screenshot-mode {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 8px;
 }
@@ -1352,8 +1417,10 @@ html.heatmap-screenshot-mode {
 .heatmap-nav-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
 }
 
 .hm-legend-bar {
@@ -1426,6 +1493,26 @@ html.heatmap-screenshot-mode {
   color: var(--text-primary);
   background: var(--surface);
   font: 12px var(--font-mono);
+}
+
+.heatmap-export-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.heatmap-export-name input {
+  width: 195px;
+  min-width: 130px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--surface);
+  font: 12px var(--font-sans);
 }
 
 .heatmap-tooltip.coordinate-match-tooltip {

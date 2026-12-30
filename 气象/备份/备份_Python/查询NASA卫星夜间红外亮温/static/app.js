@@ -13,6 +13,9 @@
   let selectedHeatmapCell = null;
   let heatmapViewStack = [];
   let heatmapDrilldownPending = false;
+  let pendingLocateOptions = null;
+  let savedDateRanges = [];
+  let currentStorageDir = "";
   let coordinateMatchFocus = null;
   let heatmapAnnotations = [];
   let annotationRenderToken = 0;
@@ -886,7 +889,11 @@
         matchElement.classList.add("hm-coordinate-match");
         matchElement.textContent = "⌖";
         const rect = matchElement.getBoundingClientRect();
-        tooltip.innerHTML = `<div class="coordinate-match-heading">坐标匹配像元</div><div class="heatmap-tooltip-text">输入坐标：(${fmtNum(coordinateMatchFocus.inputLat, 6)}, ${fmtNum(coordinateMatchFocus.inputLon, 6)})\n像元中心：(${fmtNum(matchInfo.lat, 5)}, ${fmtNum(matchInfo.lon, 5)})\n偏移：${fmtNum(Math.sqrt(best), 3)} km\n多日平均亮温：${fmtNum(matchInfo.mean_bt_c, 2)}°C\n有效天数：${matchInfo.valid_days}/${currentResult?.query?.total_days ?? "--"} 天</div>`;
+        const matchTempLabel = currentResult?.query_type === "single" ? "单日亮温" : "多日平均亮温";
+        const matchDaysLine = currentResult?.query_type === "single"
+          ? `卫星：${matchInfo.satellite_label || "--"} · 轨次：${matchInfo.pair_key || "--"}`
+          : `有效天数：${matchInfo.valid_days}/${currentResult?.query?.total_days ?? "--"} 天`;
+        tooltip.innerHTML = `<div class="coordinate-match-heading">坐标匹配像元</div><div class="heatmap-tooltip-text">输入坐标：(${fmtNum(coordinateMatchFocus.inputLat, 6)}, ${fmtNum(coordinateMatchFocus.inputLon, 6)})\n像元中心：(${fmtNum(matchInfo.lat, 5)}, ${fmtNum(matchInfo.lon, 5)})\n偏移：${fmtNum(Math.sqrt(best), 3)} km\n${matchTempLabel}：${fmtNum(matchInfo.mean_bt_c, 2)}°C\n${matchDaysLine}</div>`;
         tooltip.classList.add("coordinate-match-tooltip");
         tooltip.classList.remove("hidden");
         tooltip.style.left = `${Math.max(12, Math.min(rect.left + rect.width + 12, window.innerWidth - tooltip.offsetWidth - 12))}px`;
@@ -932,6 +939,7 @@
         await reloadAnnotationsAndHeatmap();
       });
       el.querySelector(".annotation-delete").addEventListener("click", async () => {
+        if (!confirm(`确定要删除坐标注释“${item.name}”吗？`)) return;
         const response = await fetch(`/api/annotations/${item.id}`, { method: "DELETE" });
         if (response.ok) await reloadAnnotationsAndHeatmap();
       });
@@ -1036,7 +1044,9 @@
   }
 
   function matchCoordinateToPixel(coordInputId = "heatmapMatchCoord") {
-    const parsed = parseCoordPair($(coordInputId).value);
+    const inputId = typeof coordInputId === "string" ? coordInputId : "heatmapMatchCoord";
+    const inputEl = $(inputId);
+    const parsed = parseCoordPair(inputEl ? inputEl.value : "");
     if (!parsed) {
       showError("请输入有效坐标，格式为“纬度, 经度”。", "坐标格式错误");
       return;
@@ -1059,6 +1069,8 @@
     const dLon = ((parsed.lon - Number(q.lon) + 540) % 360) - 180;
     const dLonKm = dLon * kmLon;
     const pixelStep = 0.375;
+    const locateHalfCells = 25; // 51 x 51 native 375m pixels
+    const locateRadiusKm = locateHalfCells * pixelStep; // 9.375 km
     const pixelX = Math.round(dLonKm / pixelStep) * pixelStep;
     const pixelY = Math.round(dLatKm / pixelStep) * pixelStep;
     const pixelLat = Number(q.lat) + pixelY / kmLat;
@@ -1068,7 +1080,14 @@
     $("inputLat").value = pixelLat;
     $("inputLon").value = pixelLon;
     $("coordPaste").value = `${pixelLat}, ${pixelLon}`;
-    $("inputRadius").value = 0.5;
+    pendingLocateOptions = {
+      window_radius_km: locateRadiusKm,
+      grid_half_cells: locateHalfCells,
+      clip_center_lat: Number(q.lat),
+      clip_center_lon: Number(q.lon),
+      clip_radius_km: radius,
+      cache_only: true,
+    };
     if (base.query_type === "single") {
       $("inputDate").value = q.date || "";
       $("selectMode").value = q.mode || "auto";
@@ -1092,6 +1111,7 @@
     $("inputMadZ").value = q.mad_z_threshold ?? 3.5;
     $("inputMinDevK").value = q.min_deviation_k ?? 20;
     heatmapDrilldownPending = true;
+    setQueryMode("multiday");
     runMultidayQuery();
   }
 
@@ -1100,9 +1120,15 @@
     const crumb = $(crumbId);
     if (!crumb) return;
     if (back) back.classList.toggle("hidden", heatmapViewStack.length === 0);
-    const radius = Number(currentResult?.query?.window_radius_km || 0);
+    const q = currentResult?.query || {};
+    const radius = Number(q.window_radius_km || 0);
     const spacing = Number(currentResult?.grid_spacing_km ?? currentResult?.single_heatmap?.grid_spacing_km ?? 0);
-    crumb.textContent = `当前半径 ${fmtNum(radius, 1)} km · 网格间距 ${fmtNum(spacing, 3)} km`;
+    if (q.grid_half_cells && q.clip_radius_km !== null && q.clip_radius_km !== undefined) {
+      const side = Number(q.grid_half_cells) * 2 + 1;
+      crumb.textContent = `定位视图 ${side}×${side}（裁切于原半径 ${fmtNum(q.clip_radius_km, 1)} km 内 · 仅用缓存） · 网格间距 ${fmtNum(spacing, 3)} km`;
+    } else {
+      crumb.textContent = `当前半径 ${fmtNum(radius, 1)} km · 网格间距 ${fmtNum(spacing, 3)} km`;
+    }
   }
 
   function zoomIntoHeatmapCell(info) {
@@ -1177,6 +1203,13 @@
     }
     const recommendedPass = isSingleHeatmap ? data.recommended : null;
     const recommendedLowestC = recommendedPass?.window_min_c ?? recommendedPass?.center_bt_c;
+    const rawExportName = exportContext && Object.prototype.hasOwnProperty.call(exportContext, "export_name")
+      ? exportContext.export_name
+      : (isSingleHeatmap ? $("singleHeatmapExportName")?.value : $("heatmapExportName")?.value);
+    const exportName = String(rawExportName || "").trim();
+    const exportHeadingSuffix = exportName ? ` - ${exportName}` : "";
+    const exportHeading = `${isSingleHeatmap ? "单日亮温分布图" : "多日平均亮温分布图"}${exportHeadingSuffix}`;
+    const exportDocTitle = `${isSingleHeatmap ? "单日 VIIRS 亮温分布图" : "多日平均亮温分布图"}${exportHeadingSuffix}`;
     const summaryMessage = isSingleHeatmap && recommendedPass
       ? `优质轨次的窗口最低亮温为 ${fmtNum(recommendedLowestC, 2)}°C（${fmtNum(recommendedPass.window_min_lat, 5)}, ${fmtNum(recommendedPass.window_min_lon, 5)}）；${recommendedPass.selection_reason || data.summary_message || "--"}`
       : (data.summary_message || heatmap.selection_rule || "");
@@ -1206,6 +1239,7 @@
       annotations: heatmapAnnotations,
       queried_at_utc: data.queried_at_utc || null,
       exported_at: new Date().toISOString(),
+      export_name: exportName || null,
       export_context: exportContext,
     };
     const packed = JSON.stringify(payload).replace(/[<>&\u2028\u2029]/g, (ch) => ({
@@ -1213,9 +1247,9 @@
     })[ch]);
     const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>多日平均亮温分布图</title><style>
+<title>${escapeHtml(exportDocTitle)}</title><style>
 :root{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f4f7fb}*{box-sizing:border-box}body{margin:0;padding:24px}.page{max-width:1500px;margin:auto}.panel{background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:18px 20px;margin-bottom:16px;box-shadow:0 4px 16px #1e3a5f0d}h1{font-size:22px;margin:0 0 8px}.sub{color:#64748b;font-size:13px;line-height:1.6}.summary{font-size:14px;color:#334155;margin:12px 0}.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px;font-size:13px}.meta b{color:#475569}.legend{display:flex;align-items:center;gap:9px;font:12px ui-monospace,monospace;color:#64748b;margin-top:14px}.bar{width:160px;height:11px;border-radius:9px;background:linear-gradient(90deg,#1d4ed8,#06b6d4,#fde047,#f97316,#b91c1c)}.map-scroll{overflow:auto;padding:6px 0 12px}.grid{display:grid;gap:2px;width:max-content;background:#f1f5f9;border:1px solid #dbe3ef;border-radius:8px;padding:6px}.cell{display:grid;place-items:center;flex:none;border-radius:3px;font:700 11px ui-monospace,monospace;color:#fff;text-shadow:0 1px 2px #0009;cursor:pointer;user-select:none}.outside{background:transparent;cursor:default}.nodata{background:#e2e8f0;color:#64748b;text-shadow:none;cursor:default}.center{outline:2px solid #0f172a;outline-offset:-1px}.cold{outline:2px solid #2563eb;outline-offset:-1px}.warm{outline:2px solid #dc2626;outline-offset:-1px}.tooltip{position:fixed;z-index:5;max-width:min(340px,calc(100vw - 24px));padding:9px 12px;border-radius:8px;background:#0f2537;color:#f8fafc;box-shadow:0 8px 22px #0f172a40;white-space:pre-line;font:12px ui-monospace,monospace;user-select:text;pointer-events:none}.tooltip.hidden{display:none}.key{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#475569;margin-top:10px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;border:2px solid;margin-right:4px;vertical-align:-1px}.params summary{cursor:pointer;font-weight:700}.params pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border-radius:8px;padding:12px;font-size:12px;color:#334155}.footer{font-size:11px;color:#94a3b8;margin:12px 2px}@media(max-width:640px){body{padding:12px}.panel{padding:14px}.cell{font-size:9px}}
-</style></head><body><main class="page"><section class="panel"><h1>多日平均亮温分布图</h1><div class="sub" id="subtitle"></div><p class="summary" id="summary"></p><div class="meta" id="meta"></div><div class="legend"><span id="min"></span><span class="bar"></span><span id="max"></span></div><div class="key"><span>● 查询中心</span><span>▼ 平均最低</span><span>▲ 平均最高</span><span>悬停查看；点击固定信息卡，再点击其他像元切换；点击空白处关闭。</span></div></section><section class="panel"><div class="map-scroll"><div class="grid" id="grid"></div></div></section><section class="panel params"><details><summary>查看完整查询参数和附加信息</summary><pre id="parameters"></pre></details><div class="footer" id="footer"></div></section></main><div class="tooltip hidden" id="tooltip"></div>
+</style></head><body><main class="page"><section class="panel"><h1>${escapeHtml(exportHeading)}</h1><div class="sub" id="subtitle"></div><p class="summary" id="summary"></p><div class="meta" id="meta"></div><div class="legend"><span id="min"></span><span class="bar"></span><span id="max"></span></div><div class="key"><span>● 查询中心</span><span>▼ 平均最低</span><span>▲ 平均最高</span><span>悬停查看；点击固定信息卡，再点击其他像元切换；点击空白处关闭。</span></div></section><section class="panel"><div class="map-scroll"><div class="grid" id="grid"></div></div></section><section class="panel params"><details><summary>查看完整查询参数和附加信息</summary><pre id="parameters"></pre></details><div class="footer" id="footer"></div></section></main><div class="tooltip hidden" id="tooltip"></div>
 <script>const D=${packed};const G=document.getElementById("grid"),T=document.getElementById("tooltip");const rows=Number(D.shape[0]||0),cols=Number(D.shape[1]||0),map=new Map(D.cells.map(c=>[c.row+","+c.col,c]));const values=D.cells.filter(c=>c.mean_bt_c!==null&&c.mean_bt_c!==undefined&&Number.isFinite(Number(c.mean_bt_c))).map(c=>Number(c.mean_bt_c));const lo=values.length?Math.min(...values):-50,hi=values.length?Math.max(...values):-20;document.getElementById("min").textContent=lo.toFixed(1)+"°C";document.getElementById("max").textContent=hi.toFixed(1)+"°C";const size=cols>35?12:(cols>23?18:26);G.style.gridTemplateColumns="repeat("+cols+","+size+"px)";for(const [label,value] of [["卫星",D.satellite_label||D.satellite||"--"],["日期范围",(D.query.start_date||"--")+" ~ "+(D.query.end_date||"--")],["搜索中心",Number(D.query.lat).toFixed(5)+", "+Number(D.query.lon).toFixed(5)],["搜索半径",(D.query.window_radius_km??"--")+" km"],["当前层级网格",D.shape.join(" × ")+" · 间距 "+(D.grid_spacing_km??"--")+" km"],["极值计算网格",(D.extrema_grid_spacing_km??D.grid_spacing_km??"--")+" km · "+(D.extrema_grid_cell_count??D.cells.length)+" 格"],["数据源",D.source_used||"--"],["查询时间",D.queried_at_utc||"--"]]){const e=document.createElement("div");e.innerHTML="<b></b> ";e.firstChild.textContent=label+":";e.append(document.createTextNode(" "+value));document.getElementById("meta").append(e)}document.getElementById("summary").textContent=D.summary_message;document.getElementById("subtitle").textContent=D.export_context?"目标坐标已吸附到最近的 375 米像元；图中仅显示目标搜索半径内、以该像元为中心的最终层级网格。悬停查看，点击固定信息卡。":"颜色表示当前显示层级各网格点的多日平均亮温。此文件可离线打开；未包含逐日明细和原始卫星数据。";document.getElementById("parameters").textContent=JSON.stringify({query:D.query,export_context:D.export_context,satellite:D.satellite,satellite_label:D.satellite_label,source_used:D.source_used,products_used:D.products_used,grid_shape:D.shape,grid_spacing_km:D.grid_spacing_km,extrema_grid_spacing_km:D.extrema_grid_spacing_km,extrema_grid_cell_count:D.extrema_grid_cell_count,center:D.center,coldest_mean:D.coldest_mean,warmest_mean:D.warmest_mean,traffic:D.traffic,warnings:D.warnings,queried_at_utc:D.queried_at_utc,exported_at:D.exported_at},null,2);document.getElementById("footer").textContent="导出时间："+D.exported_at+" · HTML ";function color(v){const stops=[[0,[29,78,216]],[.3,[6,182,212]],[.58,[253,224,71]],[.82,[249,115,22]],[1,[185,28,28]]];const t=Math.max(0,Math.min(1,(v-lo)/Math.max(.01,hi-lo)));for(let i=0;i<stops.length-1;i++){const[a,c]=stops[i], [b,d]=stops[i+1];if(t>=a&&t<=b){const f=(t-a)/(b-a);return"rgb("+c.map((x,j)=>Math.round(x+(d[j]-x)*f)).join(",")+")"}}return"#b91c1c"}let pinned=null;function hide(){pinned=null;T.classList.add("hidden")}function show(el,c,ev,fix){const role=c.is_coldest?" [平均最低]":c.is_warmest?" [平均最高]":c.is_center?" [中心]":"";T.textContent=Number(c.mean_bt_c).toFixed(2)+"°C"+role+"\\n("+Number(c.lat).toFixed(5)+", "+Number(c.lon).toFixed(5)+")\\n距中心 "+Number(c.distance_km).toFixed(2)+" km · 有效 "+c.valid_days+" 天\\n当前层级网格点均温 · 间距 "+D.grid_spacing_km+" km";T.classList.remove("hidden");const r=el.getBoundingClientRect(),x=ev?ev.clientX+12:r.right+12,y=ev?ev.clientY+12:r.top;T.style.left=Math.max(12,Math.min(x,innerWidth-T.offsetWidth-12))+"px";T.style.top=Math.max(12,Math.min(y,innerHeight-T.offsetHeight-12))+"px";if(fix)pinned=el}for(let r=rows-1;r>=0;r--){for(let c=0;c<cols;c++){const info=map.get(r+","+c),el=document.createElement("div");el.className="cell";el.style.width=size+"px";el.style.height=size+"px";if(!info)el.classList.add("outside");else if(info.mean_bt_c==null){el.classList.add("nodata");el.textContent="·"}else{el.style.background=color(Number(info.mean_bt_c));if(info.is_coldest){el.classList.add("cold");el.textContent="▼"}else if(info.is_warmest){el.classList.add("warm");el.textContent="▲"}else if(info.is_center){el.classList.add("center");el.textContent="●"}el.addEventListener("mouseenter",ev=>{if(!pinned)show(el,info,ev,false)});el.addEventListener("mouseleave",()=>{if(!pinned)T.classList.add("hidden")});el.addEventListener("click",ev=>{ev.stopPropagation();if(pinned===el)hide();else show(el,info,ev,true)})}G.append(el)}}document.addEventListener("click",ev=>{if(pinned&&!ev.target.closest(".cell")&&!ev.target.closest(".tooltip"))hide()});</script></body></html>`;
     const annotationAssets = `<style>html.heatmap-screenshot-mode{overflow-x:auto}.map-scroll.expanded{overflow:visible}.map-actions{display:flex;justify-content:flex-end;margin:0 0 8px}.map-expand{border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;padding:7px 11px;font:600 12px system-ui,sans-serif;cursor:pointer}.map-expand:hover{background:#f1f5f9}.cell.ann-cell{position:relative;z-index:2;outline:3px solid #a21caf;outline-offset:1px;box-shadow:0 0 0 3px #f5d0fe,0 0 12px #a21caf99}.ann-mark{position:absolute;right:-5px;top:-6px;color:#701a75;font-size:9px;text-shadow:0 0 3px #fff;pointer-events:none}.ann-card{position:fixed;z-index:20;width:min(270px,calc(100vw - 24px));padding:10px 28px 11px 12px;border:2px solid #9333a6;border-radius:11px;background:#fff8ff;color:#3b1643;box-shadow:0 8px 24px #581c5c47;font:11.5px/1.55 ui-monospace,monospace;white-space:pre-line}.ann-card:after{content:"";position:absolute;left:var(--arrow-x,50%);bottom:-13px;transform:translateX(-50%);border-left:12px solid transparent;border-right:12px solid transparent;border-top:12px solid #9333a6}.ann-name{font:800 15px/1.3 system-ui,sans-serif;color:#701a75;margin-bottom:5px;overflow-wrap:anywhere}.ann-close{position:absolute;right:5px;top:4px;width:21px;height:21px;border:0;border-radius:50%;background:#f3e8f7;color:#701a75;font-size:17px;cursor:pointer}</style><script>(function(){const ann=D.annotations||[];const rad=Math.PI/180;function dist(a,b,c,d){const p=(c-a)*rad,q=(d-b)*rad,x=Math.sin(p/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin(q/2)**2;return 6371.0088*2*Math.asin(Math.sqrt(Math.min(1,x)))}for(const a of ann){if(dist(Number(D.query.lat),Number(D.query.lon),Number(a.lat),Number(a.lon))>Number(D.query.window_radius_km||0)+1e-6)continue;let best=null,bd=Infinity;for(const c of D.cells){const y=(Number(c.lat)-Number(a.lat))*111.32,x=(((Number(c.lon)-Number(a.lon)+540)%360)-180)*111.32*Math.cos(Number(a.lat)*rad),d=Math.hypot(x,y);if(d<bd){bd=d;best=c}}if(!best||bd>Number(D.grid_spacing_km||.375)*.9)continue;const index=(rows-1-best.row)*cols+best.col,cell=G.children[index];if(!cell)continue;cell.classList.add("ann-cell");const mark=document.createElement("span");mark.className="ann-mark";mark.textContent="◆";cell.append(mark);const card=document.createElement("div"),name=document.createElement("div"),body=document.createElement("div"),close=document.createElement("button");card.className="ann-card";name.className="ann-name";name.textContent=a.name;body.textContent=Number(best.mean_bt_c).toFixed(2)+"°C · 有效 "+best.valid_days+"/"+(D.query.total_days||"--")+" 天\\n注释坐标 "+Number(a.lat).toFixed(6)+", "+Number(a.lon).toFixed(6)+"\\n像元中心 "+Number(best.lat).toFixed(5)+", "+Number(best.lon).toFixed(5)+" · 偏移 "+bd.toFixed(3)+" km";close.className="ann-close";close.type="button";close.textContent="×";close.setAttribute("aria-label","关闭注释卡片");card.append(name,body,close);document.body.append(card);const rect=cell.getBoundingClientRect(),w=card.offsetWidth||270,h=card.offsetHeight||110,left=Math.max(10,Math.min(innerWidth-w-10,rect.left+rect.width/2-w/2)),top=Math.max(10,rect.top-h-18);card.style.left=left+"px";card.style.top=top+"px";card.style.setProperty("--arrow-x",Math.max(18,Math.min(w-20,rect.left+rect.width/2-left))+"px");close.addEventListener("click",()=>card.remove())}})();</script>`;
     const interactiveAnnotationAssets = annotationAssets
@@ -1223,7 +1257,7 @@
       .replace('cell.classList.add("ann-cell");', 'cell.classList.add("ann-cell");cell.__annotationInfo=best;cell.__annotationNames=(cell.__annotationNames||[]).concat([a.name]);')
       .replace('</script>', `</script><style>.ann-card{display:none}.tooltip.ann-tooltip{background:#fff8ff;color:#3b1643;border:2px solid #9333a6;border-radius:11px;padding:10px 12px;box-shadow:0 8px 24px #581c5c47}.tooltip.ann-tooltip:after{content:"";position:absolute;left:var(--tip-x,50%);bottom:-12px;transform:translateX(-50%);border-left:11px solid transparent;border-right:11px solid transparent;border-top:11px solid #9333a6}.tooltip.ann-tooltip.ann-arrow-top:after{top:-12px;bottom:auto;border-top:0;border-bottom:11px solid #9333a6}.ann-heading{font:800 15px/1.35 system-ui,sans-serif;color:#701a75;margin-bottom:5px;overflow-wrap:anywhere}</style><script>(function(){function showAnn(cell,fix){const c=cell.__annotationInfo,names=cell.__annotationNames||[];if(!c)return;T.replaceChildren();const h=document.createElement("div"),b=document.createElement("div");h.className="ann-heading";h.textContent=names.join(" · ");b.textContent=Number(c.mean_bt_c).toFixed(2)+"°C · 有效 "+c.valid_days+"/"+(D.query.total_days||"--")+" 天\\n注释像元中心 "+Number(c.lat).toFixed(5)+", "+Number(c.lon).toFixed(5)+"\\n距搜索中心 "+Number(c.distance_km).toFixed(2)+" km";T.append(h,b);T.classList.add("ann-tooltip");T.classList.remove("hidden");const r=cell.getBoundingClientRect(),w=T.offsetWidth,top0=r.top-T.offsetHeight-17,up=top0<12,top=up?Math.min(innerHeight-T.offsetHeight-12,r.bottom+17):top0,left=Math.max(12,Math.min(innerWidth-w-12,r.left+r.width/2-w/2));T.classList.toggle("ann-arrow-top",up);T.style.left=left+"px";T.style.top=Math.max(12,top)+"px";T.style.setProperty("--tip-x",Math.max(18,Math.min(w-18,r.left+r.width/2-left))+"px")}for(const cell of G.querySelectorAll(".ann-cell")){cell.addEventListener("mouseenter",ev=>{if(!pinned)showAnn(cell,false)});cell.addEventListener("click",ev=>{if(pinned===cell)showAnn(cell,true)})}function clearStyle(ev){const cell=ev.target.closest&&ev.target.closest(".cell");if(cell&&!cell.classList.contains("ann-cell")){T.classList.remove("ann-tooltip","ann-arrow-top")}}document.addEventListener("mouseover",clearStyle,true);document.addEventListener("click",clearStyle,true)})();</script>`);
     const screenshotScript = `<script>(function(){const b=document.getElementById("expandHeatmap"),w=document.querySelector(".map-scroll");b.addEventListener("click",()=>{const on=document.documentElement.classList.toggle("heatmap-screenshot-mode");w.classList.toggle("expanded",on);b.textContent=on?"恢复图表内滚动":"展开完整图";b.setAttribute("aria-pressed",String(on))})})();</script>`;
-    const singleHeatmapAssets = `<style>.tooltip.single-info-tooltip{background:#eef8ff;color:#102a43;border:2px solid #2878a8;border-radius:9px;padding:9px 12px;box-shadow:0 8px 22px #102a4340}.single-info-heading{font:800 15px/1.35 system-ui,sans-serif;color:#701a75;margin-bottom:5px}</style><script>(function(){if(D.query_type!=="single")return;document.title="单日 VIIRS 亮温分布图";document.querySelector("h1").textContent="单日亮温分布图";document.getElementById("subtitle").textContent="每个网格点显示当日各有效卫星轨次中的最低亮温；注释像元默认遵循悬停显示、点击固定的卡片逻辑。";document.querySelector(".key").innerHTML="<span>● 查询中心</span><span>▼ 最冷像元</span><span>▲ 最热像元</span><span>悬停查看；点击固定信息卡，再点击其他像元切换；点击空白处关闭。</span>";const satMeta=document.querySelector("#meta div");if(satMeta){satMeta.lastChild.textContent=" "+(D.satellites_used||[]).map(s=>({noaa20:"NOAA-20",noaa21:"NOAA-21",snpp:"Suomi NPP"}[s]||s)).join("、")||D.satellite_label||D.satellite||"--"}for(const c of D.cells){const index=(rows-1-c.row)*cols+c.col,cell=G.children[index];if(!cell||c.mean_bt_c==null)continue;cell.__singleInfo=c;function showSingle(ev){const a=cell.__annotationNames||[];T.replaceChildren();if(a.length){const h=document.createElement("div");h.className="single-info-heading";h.textContent=a.join(" · ");T.append(h);T.classList.add("ann-tooltip")}else T.classList.remove("ann-tooltip","ann-arrow-top");const b=document.createElement("div");b.textContent=Number(c.mean_bt_c).toFixed(2)+"°C"+(c.is_warmest?" [最热]":c.is_coldest?" [最冷]":"")+"\\n卫星："+(c.satellite_label||c.satellite||"--")+"\\n轨次："+(c.pair_key||"--")+"\\n过境时间："+(c.overpass_utc||"--")+"\\n像元中心："+Number(c.lat).toFixed(5)+", "+Number(c.lon).toFixed(5)+"\\n距搜索中心："+Number(c.distance_km).toFixed(2)+" km";T.append(b);T.classList.add("single-info-tooltip");T.classList.remove("hidden");const r=cell.getBoundingClientRect(),w=T.offsetWidth;if(a.length){const up=r.top-T.offsetHeight-17<12,top=up?Math.min(innerHeight-T.offsetHeight-12,r.bottom+17):r.top-T.offsetHeight-17,left=Math.max(12,Math.min(innerWidth-w-12,r.left+r.width/2-w/2));T.classList.toggle("ann-arrow-top",up);T.style.left=left+"px";T.style.top=Math.max(12,top)+"px";T.style.setProperty("--tip-x",Math.max(18,Math.min(w-18,r.left+r.width/2-left))+"px")}else{T.style.left=Math.max(12,Math.min(ev.clientX+12,innerWidth-w-12))+"px";T.style.top=Math.max(12,Math.min(ev.clientY+12,innerHeight-T.offsetHeight-12))+"px"}}cell.addEventListener("mouseenter",ev=>{if(!pinned)showSingle(ev)});cell.addEventListener("click",ev=>{ev.stopImmediatePropagation();if(pinned===cell)hide();else{pinned=cell;showSingle(ev)}} ,true)}function clearSingle(ev){const cell=ev.target.closest&&ev.target.closest(".cell");if(cell&&!cell.__singleInfo)T.classList.remove("single-info-tooltip")}document.addEventListener("mouseover",clearSingle,true);document.addEventListener("click",clearSingle,true)})();</script>`;
+    const singleHeatmapAssets = `<style>.tooltip.single-info-tooltip{background:#eef8ff;color:#102a43;border:2px solid #2878a8;border-radius:9px;padding:9px 12px;box-shadow:0 8px 22px #102a4340}.single-info-heading{font:800 15px/1.35 system-ui,sans-serif;color:#701a75;margin-bottom:5px}</style><script>(function(){if(D.query_type!=="single")return;const exportSuffix=D.export_name?" - "+D.export_name:"";document.title="单日 VIIRS 亮温分布图"+exportSuffix;document.querySelector("h1").textContent="单日亮温分布图"+exportSuffix;document.getElementById("subtitle").textContent="每个网格点显示当日各有效卫星轨次中的最低亮温；注释像元默认遵循悬停显示、点击固定的卡片逻辑。";document.querySelector(".key").innerHTML="<span>● 查询中心</span><span>▼ 最冷像元</span><span>▲ 最热像元</span><span>悬停查看；点击固定信息卡，再点击其他像元切换；点击空白处关闭。</span>";const satMeta=document.querySelector("#meta div");if(satMeta){satMeta.lastChild.textContent=" "+(D.satellites_used||[]).map(s=>({noaa20:"NOAA-20",noaa21:"NOAA-21",snpp:"Suomi NPP"}[s]||s)).join("、")||D.satellite_label||D.satellite||"--"}for(const c of D.cells){const index=(rows-1-c.row)*cols+c.col,cell=G.children[index];if(!cell||c.mean_bt_c==null)continue;cell.__singleInfo=c;function showSingle(ev){const a=cell.__annotationNames||[];T.replaceChildren();if(a.length){const h=document.createElement("div");h.className="single-info-heading";h.textContent=a.join(" · ");T.append(h);T.classList.add("ann-tooltip")}else T.classList.remove("ann-tooltip","ann-arrow-top");const b=document.createElement("div");b.textContent=Number(c.mean_bt_c).toFixed(2)+"°C"+(c.is_warmest?" [最热]":c.is_coldest?" [最冷]":"")+"\\n卫星："+(c.satellite_label||c.satellite||"--")+"\\n轨次："+(c.pair_key||"--")+"\\n过境时间："+(c.overpass_utc||"--")+"\\n像元中心："+Number(c.lat).toFixed(5)+", "+Number(c.lon).toFixed(5)+"\\n距搜索中心："+Number(c.distance_km).toFixed(2)+" km";T.append(b);T.classList.add("single-info-tooltip");T.classList.remove("hidden");const r=cell.getBoundingClientRect(),w=T.offsetWidth;if(a.length){const up=r.top-T.offsetHeight-17<12,top=up?Math.min(innerHeight-T.offsetHeight-12,r.bottom+17):r.top-T.offsetHeight-17,left=Math.max(12,Math.min(innerWidth-w-12,r.left+r.width/2-w/2));T.classList.toggle("ann-arrow-top",up);T.style.left=left+"px";T.style.top=Math.max(12,top)+"px";T.style.setProperty("--tip-x",Math.max(18,Math.min(w-18,r.left+r.width/2-left))+"px")}else{T.style.left=Math.max(12,Math.min(ev.clientX+12,innerWidth-w-12))+"px";T.style.top=Math.max(12,Math.min(ev.clientY+12,innerHeight-T.offsetHeight-12))+"px"}}cell.addEventListener("mouseenter",ev=>{if(!pinned)showSingle(ev)});cell.addEventListener("click",ev=>{ev.stopImmediatePropagation();if(pinned===cell)hide();else{pinned=cell;showSingle(ev)}} ,true)}function clearSingle(ev){const cell=ev.target.closest&&ev.target.closest(".cell");if(cell&&!cell.__singleInfo)T.classList.remove("single-info-tooltip")}document.addEventListener("mouseover",clearSingle,true);document.addEventListener("click",clearSingle,true)})();</script>`;
     const htmlWithToolbar = html.replace(
       '<section class="panel"><div class="map-scroll">',
       '<section class="panel"><div class="map-actions"><button type="button" class="map-expand" id="expandHeatmap" aria-pressed="false" title="展开后移除图表内部的水平裁切，方便截图完整网格。">展开完整图</button></div><div class="map-scroll">',
@@ -1267,6 +1301,7 @@
       showError("导出边长上限需为 51 到 600 之间的整数。", "参数错误");
       return;
     }
+    const exportName = $("singleHeatmapExportName").value.trim();
     const maxRadiusForSize = Math.floor((maxDim - 1) / 2) * 0.375;
     const exportRadius = Math.max(0.5, Math.min(targetRadius, maxRadiusForSize));
     const kmLat = 111.32;
@@ -1313,6 +1348,7 @@
         actual_grid_shape: result.single_heatmap?.grid_shape,
         original_query_center: { lat: q.lat, lon: q.lon },
         satellites: q.satellites || base.satellites_used || [],
+        export_name: exportName || null,
       });
     } catch (err) {
       showError(`生成单日目标像元热力图失败：${err.message || err}`, "导出失败");
@@ -1352,6 +1388,7 @@
       showError("导出边长上限需为 51 到 600 之间的整数。", "参数错误");
       return;
     }
+    const exportName = $("heatmapExportName").value.trim();
     const maxRadiusForSize = Math.floor((rawMaxDim - 1) / 2) * 0.375;
     const exportRadius = Math.max(0.5, Math.min(targetRadius, maxRadiusForSize));
     const payload = {
@@ -1411,6 +1448,7 @@
             requested_max_grid_dimension: rawMaxDim,
             actual_grid_shape: job.result.grid_shape,
             original_query_center: { lat: q.lat, lon: q.lon },
+            export_name: exportName || null,
           });
         } catch (err) {
           setLoading(false);
@@ -1568,7 +1606,9 @@
     const endDate = $("inputEndDate").value.trim();
     const satellites = getSelectedSatellites();
     const mode = $("selectModeMulti").value;
-    const windowRadiusKm = Number($("inputRadius").value);
+    const locateOpts = pendingLocateOptions;
+    pendingLocateOptions = null;
+    const windowRadiusKm = locateOpts ? locateOpts.window_radius_km : Number($("inputRadius").value);
     const keepFiles = $("checkKeepFiles").checked;
     const fetchMode = keepFiles ? "download" : $("selectFetchMode").value;
     const useZenFilter = $("checkMultiZenithFilter").checked;
@@ -1625,6 +1665,13 @@
           mad_z_threshold: madZThreshold,
           min_deviation_k: minDeviationK,
           drilldown: heatmapDrilldownPending,
+          ...(locateOpts ? {
+            grid_half_cells: locateOpts.grid_half_cells,
+            clip_center_lat: locateOpts.clip_center_lat,
+            clip_center_lon: locateOpts.clip_center_lon,
+            clip_radius_km: locateOpts.clip_radius_km,
+            cache_only: locateOpts.cache_only,
+          } : {}),
         }),
       });
       const startPayload = await startResp.json();
@@ -1693,7 +1740,9 @@
     const mode = $("selectMode").value;
     const satellites = getSelectedSatellites();
     const maxZenith = Number($("inputZenith").value);
-    const windowRadiusKm = Number($("inputRadius").value);
+    const locateOpts = pendingLocateOptions;
+    pendingLocateOptions = null;
+    const windowRadiusKm = locateOpts ? locateOpts.window_radius_km : Number($("inputRadius").value);
     const keepFiles = $("checkKeepFiles").checked;
     const fetchMode = keepFiles ? "download" : $("selectFetchMode").value;
 
@@ -1752,6 +1801,13 @@
           keep_files: keepFiles,
           fetch_mode: fetchMode,
           drilldown: heatmapDrilldownPending,
+          ...(locateOpts ? {
+            grid_half_cells: locateOpts.grid_half_cells,
+            clip_center_lat: locateOpts.clip_center_lat,
+            clip_center_lon: locateOpts.clip_center_lon,
+            clip_radius_km: locateOpts.clip_radius_km,
+            cache_only: locateOpts.cache_only,
+          } : {}),
         }),
       });
       const rawText = await resp.text();
@@ -1905,6 +1961,8 @@
           $("inputLat").scrollIntoView({ behavior: "smooth", block: "center" });
         });
         el.querySelector(".act-del").addEventListener("click", async () => {
+          const label = item.name || item.target_date || `ID ${item.id}`;
+          if (!confirm(`确定要删除查询记录“${label}”吗？`)) return;
           await fetch(`/api/history/${item.id}`, { method: "DELETE" });
           await loadHistory();
         });
@@ -1912,6 +1970,163 @@
       });
     } catch {
       list.innerHTML = `<p class="empty-hint">历史记录加载失败。</p>`;
+    }
+  }
+
+  // -------------------- Saved Date Ranges --------------------
+
+  async function loadDateRanges(selectedId = "") {
+    const sel = $("selectSavedDateRange");
+    const delBtn = $("btnDeleteSavedDateRange");
+    if (!sel) return;
+    try {
+      const resp = await fetch("/api/date-ranges", { cache: "no-store" });
+      if (!resp.ok) return;
+      const items = await resp.json();
+      savedDateRanges = Array.isArray(items) ? items : [];
+      sel.innerHTML = `<option value="">-- 选择已保存的日期范围 --</option>`;
+      savedDateRanges.forEach((item) => {
+        const opt = document.createElement("option");
+        opt.value = String(item.id);
+        opt.textContent = `${item.name}（${item.start_date} ~ ${item.end_date}）`;
+        sel.appendChild(opt);
+      });
+      if (selectedId && savedDateRanges.some((x) => String(x.id) === String(selectedId))) {
+        sel.value = String(selectedId);
+      } else {
+        sel.value = "";
+      }
+      if (delBtn) delBtn.classList.toggle("hidden", !sel.value);
+    } catch {
+      // Keep form usable if local list fails to load.
+    }
+  }
+
+  function openSaveDateRangeBox() {
+    const startDate = $("inputStartDate").value.trim();
+    const endDate = $("inputEndDate").value.trim();
+    if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
+      showError("请先填写有效的开始日期和结束日期（YYYY-MM-DD）。", "日期格式错误");
+      return;
+    }
+    if (endDate < startDate) {
+      showError("结束日期不能早于开始日期。", "日期范围无效");
+      return;
+    }
+    clearError();
+    $("saveDateRangeBox").classList.remove("hidden");
+    $("inputDateRangeName").value = "";
+    $("inputDateRangeName").focus();
+  }
+
+  async function saveCurrentDateRange() {
+    const name = $("inputDateRangeName").value.trim();
+    const startDate = $("inputStartDate").value.trim();
+    const endDate = $("inputEndDate").value.trim();
+    if (!name) {
+      showError("请为该日期范围输入名称。", "参数错误");
+      $("inputDateRangeName").focus();
+      return;
+    }
+    if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate < startDate) {
+      showError("请检查开始日期和结束日期是否有效（YYYY-MM-DD）。", "日期范围无效");
+      return;
+    }
+    const resp = await fetch("/api/date-ranges", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, start_date: startDate, end_date: endDate }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) {
+      showError(data.error || "保存日期范围失败。", "保存失败");
+      return;
+    }
+    clearError();
+    $("saveDateRangeBox").classList.add("hidden");
+    $("inputDateRangeName").value = "";
+    await loadDateRanges(data.id);
+  }
+
+  async function deleteSelectedDateRange() {
+    const sel = $("selectSavedDateRange");
+    const id = sel?.value;
+    if (!id) return;
+    const item = savedDateRanges.find((x) => String(x.id) === String(id));
+    const label = item ? item.name : id;
+    if (!confirm(`确定要删除已保存的日期范围“${label}”吗？`)) return;
+    const resp = await fetch(`/api/date-ranges/${id}`, { method: "DELETE" });
+    if (resp.ok) {
+      await loadDateRanges();
+    } else {
+      const data = await resp.json().catch(() => ({}));
+      showError(data.error || "删除日期范围失败。", "删除失败");
+    }
+  }
+
+  // -------------------- Storage Config --------------------
+
+  async function loadStorageConfig() {
+    const input = $("inputStorageDir");
+    if (!input) return;
+    try {
+      const resp = await fetch("/api/config/storage", { cache: "no-store" });
+      if (!resp.ok) return;
+      const cfg = await resp.json();
+      currentStorageDir = cfg.data_dir || "";
+      input.value = currentStorageDir;
+      input.title = `配置文件：${cfg.config_file || ".env"}\n数据库：${cfg.db_path || ""}\n补丁缓存：${cfg.patch_cache_dir || ""}`;
+    } catch {
+      // Ignore quietly on initial load.
+    }
+  }
+
+  async function applyStorageDir() {
+    const input = $("inputStorageDir");
+    const btn = $("btnSaveStorageDir");
+    if (!input) return;
+    const nextDir = input.value.trim();
+    if (!nextDir) {
+      showError("请填写有效的数据存储目录路径。", "路径无效");
+      input.focus();
+      return;
+    }
+    if (currentStorageDir && nextDir === currentStorageDir) {
+      clearError();
+      return;
+    }
+    if (!confirm(`确定将数据存储目录切换为以下路径吗？\n\n${nextDir}\n\n原目录中的数据不会被删除；程序将写入根目录 .env 配置并在新目录下读写补丁缓存、查询记录、坐标注释与保存的日期范围。`)) {
+      input.value = currentStorageDir;
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const resp = await fetch("/api/config/storage", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data_dir: nextDir }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.error) {
+        showError(data.error || "切换数据存储目录失败。", "配置失败");
+        input.value = currentStorageDir;
+        return;
+      }
+      clearError();
+      currentStorageDir = data.data_dir || nextDir;
+      input.value = currentStorageDir;
+      input.title = `配置文件：${data.config_file || ".env"}\n数据库：${data.db_path || ""}\n补丁缓存：${data.patch_cache_dir || ""}`;
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = "已应用";
+        setTimeout(() => { btn.textContent = orig; }, 1400);
+      }
+      await Promise.all([checkHealth(), loadHistory(), loadAnnotations(), loadDateRanges()]);
+    } catch (err) {
+      showError(`切换数据存储目录失败：${err.message || err}`, "请求失败");
+      input.value = currentStorageDir;
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -2009,10 +2224,42 @@
         renderResult(previous);
       } else renderMultidayResult(previous);
     });
-    $("heatmapMatchBtn").addEventListener("click", matchCoordinateToPixel);
+    $("heatmapMatchBtn").addEventListener("click", () => matchCoordinateToPixel("heatmapMatchCoord"));
     $("heatmapExportHtmlBtn").addEventListener("click", exportCoordinateCenteredHeatmapHtml);
     $("singleHeatmapMatchBtn").addEventListener("click", () => matchCoordinateToPixel("singleHeatmapMatchCoord"));
     $("singleHeatmapExportHtmlBtn").addEventListener("click", exportCoordinateCenteredSingleHeatmapHtml);
+    $("btnSaveDateRange").addEventListener("click", openSaveDateRangeBox);
+    $("btnConfirmSaveDateRange").addEventListener("click", saveCurrentDateRange);
+    $("btnCancelSaveDateRange").addEventListener("click", () => {
+      $("saveDateRangeBox").classList.add("hidden");
+      $("inputDateRangeName").value = "";
+    });
+    $("inputDateRangeName").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        saveCurrentDateRange();
+      } else if (ev.key === "Escape") {
+        $("saveDateRangeBox").classList.add("hidden");
+      }
+    });
+    $("selectSavedDateRange").addEventListener("change", () => {
+      const id = $("selectSavedDateRange").value;
+      $("btnDeleteSavedDateRange").classList.toggle("hidden", !id);
+      if (!id) return;
+      const item = savedDateRanges.find((x) => String(x.id) === String(id));
+      if (item) {
+        $("inputStartDate").value = item.start_date;
+        $("inputEndDate").value = item.end_date;
+      }
+    });
+    $("btnDeleteSavedDateRange").addEventListener("click", deleteSelectedDateRange);
+    $("btnSaveStorageDir").addEventListener("click", applyStorageDir);
+    $("inputStorageDir").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        applyStorageDir();
+      }
+    });
     $("singleHeatmapFullWidthBtn").addEventListener("click", () => {
       const expanded = document.documentElement.classList.toggle("heatmap-screenshot-mode");
       $("singleHeatmapWrap").classList.toggle("screenshot-expanded", expanded);
@@ -2087,7 +2334,9 @@
     });
 
     checkHealth();
+    loadStorageConfig();
     loadHistory();
     loadAnnotations();
+    loadDateRanges();
   });
 })();

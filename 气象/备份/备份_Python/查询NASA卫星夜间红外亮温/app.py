@@ -32,6 +32,77 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 
+def _update_env_file(env_path: Path, updates: dict[str, str]) -> None:
+    """Update or append key=value pairs in a .env file while preserving other lines."""
+    lines: list[str] = []
+    if env_path.is_file():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    remaining = dict(updates)
+    new_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        matched_key = None
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if key in remaining:
+                matched_key = key
+        if matched_key is not None:
+            new_lines.append(f"{matched_key}={remaining.pop(matched_key)}")
+        else:
+            new_lines.append(line)
+    for key, val in remaining.items():
+        new_lines.append(f"{key}={val}")
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def _parse_grid_and_clip_params(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate optional 51x51 locate-pixel grid, parent clip circle, and cache-only flags."""
+    grid_half_cells: int | None = None
+    raw_half = payload.get("grid_half_cells")
+    if raw_half is not None and str(raw_half).strip() != "":
+        try:
+            half_float = float(raw_half)
+            if not half_float.is_integer():
+                raise ValueError("not integer")
+            grid_half_cells = int(half_float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("grid_half_cells 必须是 1 到 100 之间的整数。") from exc
+        if not (1 <= grid_half_cells <= 100):
+            raise ValueError("grid_half_cells 必须在 1 到 100 之间。")
+
+    clip_center_lat = payload.get("clip_center_lat")
+    clip_center_lon = payload.get("clip_center_lon")
+    clip_radius_km = payload.get("clip_radius_km")
+    clip_vals = (clip_center_lat, clip_center_lon, clip_radius_km)
+    if any(v is not None and str(v).strip() != "" for v in clip_vals):
+        if not all(v is not None and str(v).strip() != "" for v in clip_vals):
+            raise ValueError("clip_center_lat / clip_center_lon / clip_radius_km 必须同时提供。")
+        try:
+            clip_center_lat = float(clip_center_lat)
+            clip_center_lon = float(clip_center_lon)
+            clip_radius_km = float(clip_radius_km)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("裁切边界参数必须是有效数字。") from exc
+        if not (-90.0 <= clip_center_lat <= 90.0) or not (-180.0 <= clip_center_lon <= 180.0):
+            raise ValueError("裁切中心经纬度超出合法范围。")
+        if not (0.5 <= clip_radius_km <= 100.0):
+            raise ValueError("裁切半径 clip_radius_km 必须在 0.5 到 100 km 之间。")
+    else:
+        clip_center_lat = None
+        clip_center_lon = None
+        clip_radius_km = None
+
+    cache_only = bool(payload.get("cache_only", False))
+    return {
+        "grid_half_cells": grid_half_cells,
+        "clip_center_lat": clip_center_lat,
+        "clip_center_lon": clip_center_lon,
+        "clip_radius_km": clip_radius_km,
+        "cache_only": cache_only,
+    }
+
+
 def _read_system_network_counters() -> dict[str, int] | None:
     """Read aggregate OS interface counters, independent of the querying app."""
     try:
@@ -126,10 +197,87 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "status": "ok",
                 "credentials_configured": cred["configured"],
                 "credential_source": cred["source"],
+                "data_dir": str(Path(app.config["DATA_DIR"]).resolve()),
+                "db_path": str(Path(app.config["DB_PATH"]).resolve()),
                 "db_size_bytes": db_stats["db_size_bytes"],
                 "history_count": db_stats["history_count"],
                 "patch_cache_count": pc_stats["patch_cache_count"],
                 "patch_cache_size_bytes": pc_stats["patch_cache_size_bytes"],
+            }
+        )
+
+    @app.get("/api/config/storage")
+    def api_get_storage_config():
+        store: LocalStorage = app.extensions["storage"]
+        pcache: PatchCache = app.extensions["patch_cache"]
+        data_dir_path = Path(app.config["DATA_DIR"]).resolve()
+        db_path = Path(app.config["DB_PATH"]).resolve()
+        env_path = Path(app.config.get("ENV_PATH") or (BASE_DIR / ".env"))
+        return jsonify(
+            {
+                "data_dir": str(data_dir_path),
+                "db_path": str(db_path),
+                "patch_cache_dir": str(pcache.cache_dir.resolve()),
+                "config_file": str(env_path),
+                **store.stats(),
+                **pcache.stats(),
+            }
+        )
+
+    @app.put("/api/config/storage")
+    def api_update_storage_config():
+        payload = request.get_json(silent=True) or {}
+        raw_dir = str(payload.get("data_dir", "")).strip().strip('"').strip("'")
+        if not raw_dir:
+            return jsonify({"error": "请提供有效的数据存储目录路径。"}), 400
+        new_dir = Path(raw_dir).expanduser()
+        if not new_dir.is_absolute():
+            new_dir = BASE_DIR / new_dir
+        try:
+            new_dir = new_dir.resolve()
+            new_dir.mkdir(parents=True, exist_ok=True)
+            probe = new_dir / f".write_test_{uuid.uuid4().hex[:8]}"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+        except OSError as exc:
+            return jsonify({"error": f"无法创建或写入目录：{exc}"}), 400
+
+        new_db_path = new_dir / "viirs_app.db"
+        try:
+            new_storage = LocalStorage(new_db_path)
+            new_service = VIIRSQueryService(data_dir=new_dir)
+            new_patch_cache = PatchCache(new_dir / "patch_cache")
+        except Exception as exc:
+            return jsonify({"error": f"初始化新存储目录失败：{exc}"}), 500
+
+        app.config["DATA_DIR"] = str(new_dir)
+        app.config["DB_PATH"] = str(new_db_path)
+        app.extensions["storage"] = new_storage
+        app.extensions["viirs_service"] = new_service
+        app.extensions["patch_cache"] = new_patch_cache
+
+        env_persisted = False
+        should_write_env = (not app.config.get("TESTING")) or bool(app.config.get("ENV_PATH"))
+        env_path = Path(app.config.get("ENV_PATH") or (BASE_DIR / ".env"))
+        if should_write_env:
+            try:
+                _update_env_file(env_path, {"DATA_DIR": str(new_dir), "DB_PATH": str(new_db_path)})
+                os.environ["DATA_DIR"] = str(new_dir)
+                os.environ["DB_PATH"] = str(new_db_path)
+                env_persisted = True
+            except OSError as exc:
+                return jsonify({"error": f"目录已切换，但写入配置文件失败：{exc}"}), 500
+
+        return jsonify(
+            {
+                "updated": True,
+                "data_dir": str(new_dir),
+                "db_path": str(new_db_path),
+                "patch_cache_dir": str(new_patch_cache.cache_dir.resolve()),
+                "config_file": str(env_path),
+                "env_persisted": env_persisted,
+                **new_storage.stats(),
+                **new_patch_cache.stats(),
             }
         )
 
@@ -232,6 +380,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 return jsonify({"error": "heatmap_grid_spacing_km 必须在 0.375 到 10 km 之间。"}), 400
 
         try:
+            clip_params = _parse_grid_and_clip_params(payload)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        try:
             service: VIIRSQueryService = app.extensions["viirs_service"]
             result = service.query(
                 lat=lat,
@@ -244,6 +397,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 fetch_mode=fetch_mode,
                 window_radius_km=window_radius_km,
                 heatmap_grid_spacing_km=heatmap_grid_spacing_km,
+                **clip_params,
             )
         except EarthdataAuthError as exc:
             return jsonify({"error": str(exc), "error_type": "auth"}), 401
@@ -381,6 +535,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         enable_temporal_filter = bool(payload.get("enable_temporal_filter", True))
         drilldown = bool(payload.get("drilldown", False))
         export_full_resolution = bool(payload.get("export_full_resolution", False))
+        try:
+            clip_params = _parse_grid_and_clip_params(payload)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
 
         job_id = uuid.uuid4().hex[:12]
         jobs: dict[str, Any] = app.extensions["multiday_jobs"]
@@ -439,6 +597,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     min_deviation_k=min_deviation_k,
                     max_zenith=max_zenith,
                     export_full_resolution=export_full_resolution,
+                    **clip_params,
                     progress_cb=_update_progress,
                 )
                 if not drilldown:
@@ -592,6 +751,36 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not store.delete_annotation(annotation_id):
             return jsonify({"error": "注释不存在。"}), 404
         return jsonify({"deleted": True, "id": annotation_id})
+
+    # -------------------- API: Saved Date Ranges --------------------
+
+    @app.get("/api/date-ranges")
+    def api_list_date_ranges():
+        store: LocalStorage = app.extensions["storage"]
+        return jsonify(store.list_date_ranges())
+
+    @app.post("/api/date-ranges")
+    def api_create_date_range():
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()[:120]
+        if not name:
+            return jsonify({"error": "请填写日期范围名称。"}), 400
+        try:
+            start_date = _validate_iso_date(payload.get("start_date"), "开始日期")
+            end_date = _validate_iso_date(payload.get("end_date"), "结束日期")
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if date_type.fromisoformat(end_date) < date_type.fromisoformat(start_date):
+            return jsonify({"error": "结束日期不能早于开始日期。"}), 400
+        store: LocalStorage = app.extensions["storage"]
+        return jsonify(store.create_date_range(name, start_date, end_date)), 201
+
+    @app.delete("/api/date-ranges/<int:range_id>")
+    def api_delete_date_range(range_id: int):
+        store: LocalStorage = app.extensions["storage"]
+        if not store.delete_date_range(range_id):
+            return jsonify({"error": "保存的日期范围不存在。"}), 404
+        return jsonify({"deleted": True, "id": range_id})
 
     return app
 

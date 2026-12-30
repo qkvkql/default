@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -131,22 +133,8 @@ class PatchCache:
                 continue
         return None
 
-    def load(
-        self,
-        *,
-        satellite: str,
-        source: str,
-        pair_key: str,
-        target_lat: float,
-        target_lon: float,
-        window_radius_km: float,
-    ) -> tuple[xr.Dataset, xr.Dataset] | None:
-        """Load cached (ds_obs, ds_geo) if a covering entry exists, else None."""
-        fp = self._exact_or_covering_path(
-            satellite, source, pair_key, target_lat, target_lon, window_radius_km
-        )
-        if fp is None:
-            return None
+    def load_path(self, fp: Path) -> tuple[xr.Dataset, xr.Dataset] | None:
+        """Load cached (ds_obs, ds_geo) from an explicit `.npz` file path."""
         try:
             with np.load(fp, allow_pickle=False) as z:
                 obs_vars: dict[str, Any] = {
@@ -189,6 +177,83 @@ class PatchCache:
             except OSError:
                 pass
             return None
+
+    def load(
+        self,
+        *,
+        satellite: str,
+        source: str,
+        pair_key: str,
+        target_lat: float,
+        target_lon: float,
+        window_radius_km: float,
+    ) -> tuple[xr.Dataset, xr.Dataset] | None:
+        """Load cached (ds_obs, ds_geo) if a covering entry exists, else None."""
+        fp = self._exact_or_covering_path(
+            satellite, source, pair_key, target_lat, target_lon, window_radius_km
+        )
+        if fp is None:
+            return None
+        return self.load_path(fp)
+
+    def list_covering_entries(
+        self,
+        *,
+        satellite: str,
+        sources: list[str] | tuple[str, ...],
+        start_date: str,
+        end_date: str,
+        target_lat: float,
+        target_lon: float,
+        window_radius_km: float,
+    ) -> list[dict[str, Any]]:
+        """List cached patch entries in [start_date, end_date] covering the requested circle."""
+        entries_by_key: dict[str, dict[str, Any]] = {}
+        sat_id = str(satellite).lower()
+        for src in sources:
+            src_id = str(src).lower()
+            edir = self._entry_dir(sat_id, src_id)
+            if not edir.is_dir():
+                continue
+            for fp in sorted(edir.glob("*.npz")):
+                if fp.name.startswith("."):
+                    continue
+                try:
+                    with np.load(fp, allow_pickle=False) as z:
+                        meta = _deserialize_attrs(z["__meta__"])
+                    pair_key = str(meta.get("pair_key", ""))
+                    if not pair_key:
+                        continue
+                    m = re.match(r"A(\d{4})(\d{3})\.(\d{2})(\d{2})", pair_key)
+                    if not m:
+                        continue
+                    dt = datetime.strptime(
+                        f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}", "%Y%j%H%M"
+                    ).replace(tzinfo=timezone.utc)
+                    pass_date = dt.strftime("%Y-%m-%d")
+                    if not (start_date <= pass_date <= end_date):
+                        continue
+                    c_lat = float(meta["target_lat"])
+                    c_lon = float(meta["target_lon"])
+                    c_rad = float(meta["cover_radius_km"])
+                    dist = float(haversine_km(c_lat, c_lon, target_lat, target_lon))
+                    if dist + float(window_radius_km) > c_rad + 1e-6:
+                        continue
+                    if pair_key not in entries_by_key:
+                        entries_by_key[pair_key] = {
+                            "date": pass_date,
+                            "pair_key": pair_key,
+                            "overpass_utc": dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "satellite": sat_id,
+                            "source": src_id,
+                            "path": fp,
+                            "target_lat": c_lat,
+                            "target_lon": c_lon,
+                            "cover_radius_km": c_rad,
+                        }
+                except Exception:
+                    continue
+        return sorted(entries_by_key.values(), key=lambda e: e["overpass_utc"])
 
     def save(
         self,

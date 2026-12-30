@@ -16,6 +16,13 @@
           <p class="subtitle">375m Band I5 原始亮温 · NOAA-20 / NOAA-21 / Suomi NPP · 多轨优选与极值定位</p>
         </div>
       </div>
+      <div class="header-storage" title="持久性数据存储目录（包含补丁缓存、最近查询记录、热力图坐标注释、保存的日期范围）；对应项目根目录 .env 中的 DATA_DIR 与 DB_PATH">
+        <label for="inputStorageDir">数据存储目录</label>
+        <div class="header-storage-controls">
+          <input id="inputStorageDir" type="text" placeholder="数据存储目录路径" spellcheck="false" autocomplete="off" />
+          <button type="button" id="btnSaveStorageDir" class="btn btn-secondary btn-sm">应用</button>
+        </div>
+      </div>
       <div class="header-status">
         <span id="authBadge" class="status-pill status-muted">检查凭据中…</span>
       </div>
@@ -103,6 +110,15 @@
             </div>
 
             <div id="multiDateFields" class="hidden">
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="selectSavedDateRange">自定义日期范围</label>
+                  <button type="button" id="btnDeleteSavedDateRange" class="btn-link btn-link-danger hidden">删除所选</button>
+                </div>
+                <select id="selectSavedDateRange">
+                  <option value="">-- 选择已保存的日期范围 --</option>
+                </select>
+              </div>
               <div class="field-row">
                 <div class="field">
                   <label for="inputStartDate">开始日期 (UTC)</label>
@@ -111,6 +127,19 @@
                 <div class="field">
                   <label for="inputEndDate">结束日期 (UTC)</label>
                   <input type="text" id="inputEndDate" placeholder="YYYY-MM-DD" inputmode="numeric" maxlength="10" autocomplete="off" spellcheck="false" />
+                </div>
+              </div>
+              <div class="field saved-date-range-actions">
+                <button type="button" id="btnSaveDateRange" class="btn btn-secondary btn-sm">保存日期范围</button>
+              </div>
+              <div id="saveDateRangeBox" class="fav-inline hidden">
+                <div class="field" style="margin-bottom:8px;">
+                  <label for="inputDateRangeName">日期范围名称</label>
+                  <input type="text" id="inputDateRangeName" maxlength="120" placeholder="例如：2025年12月寒潮期" />
+                </div>
+                <div class="fav-inline-actions">
+                  <button type="button" id="btnConfirmSaveDateRange" class="btn btn-primary btn-sm">确认保存</button>
+                  <button type="button" id="btnCancelSaveDateRange" class="btn btn-ghost btn-sm">取消</button>
                 </div>
               </div>
               <div class="field">
@@ -398,6 +427,9 @@
                 <label class="heatmap-export-size" for="singleHeatmapExportMaxDim">导出边长上限
                   <input id="singleHeatmapExportMaxDim" type="number" min="51" max="600" step="1" value="201" />
                 </label>
+                <label class="heatmap-export-name" for="singleHeatmapExportName">导出名称
+                  <input id="singleHeatmapExportName" type="text" maxlength="120" placeholder="可选，如：河北塞罕坝附近低温中心" aria-label="单日热力图导出名称" />
+                </label>
                 <button type="button" id="singleHeatmapExportHtmlBtn" class="btn btn-secondary btn-sm" title="搜索坐标留空时以初始查询坐标为中心；填写时以搜索坐标为中心。导出 375 米分辨率静态 HTML。">导出目标像元周边 HTML</button>
                 <button type="button" id="singleHeatmapBackBtn" class="btn btn-secondary btn-sm hidden">返回上一级</button>
                 <button type="button" id="singleHeatmapFullWidthBtn" class="btn btn-secondary btn-sm" aria-pressed="false" title="展开后移除图表内部的水平裁切，让整张网格进入页面滚动范围，方便 Firefox 截取节点。">展开完整图</button>
@@ -568,6 +600,9 @@
                 </div>
                 <label class="heatmap-export-size" for="heatmapExportMaxDim">导出边长上限
                   <input id="heatmapExportMaxDim" type="number" min="51" max="600" step="1" value="201" />
+                </label>
+                <label class="heatmap-export-name" for="heatmapExportName">导出名称
+                  <input id="heatmapExportName" type="text" maxlength="120" placeholder="可选，如：河北塞罕坝附近低温中心" aria-label="多日平均热力图导出名称" />
                 </label>
                 <button type="button" id="heatmapExportHtmlBtn" class="btn btn-secondary btn-sm" title="坐标留空时以初始查询坐标为中心；填写时以热力图搜索坐标为中心。导出全分辨率静态 HTML。">导出目标像元周边 HTML</button>
                 <button type="button" id="heatmapFullWidthBtn" class="btn btn-secondary btn-sm" title="展开后移除图表内部的水平裁切，让整张网格进入页面滚动范围，方便 Firefox 截取节点。">展开完整图</button>

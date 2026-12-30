@@ -75,11 +75,19 @@ def build_local_grid(
     target_lon: float,
     window_radius_km: float = 2.5,
     spacing_km: float = GRID_SPACING_KM,
+    *,
+    half_cells: int | None = None,
+    clip_center_lat: float | None = None,
+    clip_center_lon: float | None = None,
+    clip_radius_km: float | None = None,
 ) -> dict[str, Any]:
     """Build a fixed local tangent-plane grid (~375m) centered at (target_lat, target_lon)."""
     cos_lat = max(0.05, math.cos(math.radians(target_lat)))
     km_per_deg_lon = KM_PER_DEG_LAT * cos_lat
-    half = max(1, int(math.ceil(window_radius_km / spacing_km)))
+    if half_cells is not None:
+        half = max(1, int(half_cells))
+    else:
+        half = max(1, int(math.ceil(window_radius_km / spacing_km)))
 
     offsets_km = np.arange(-half, half + 1, dtype=np.float64) * spacing_km
     dx_km, dy_km = np.meshgrid(offsets_km, offsets_km)
@@ -89,13 +97,26 @@ def build_local_grid(
     grid_lat = np.clip(grid_lat, -90.0, 90.0)
 
     dist_km = haversine_km(grid_lat, grid_lon, target_lat, target_lon)
-    inside_mask = dist_km <= (window_radius_km + 1e-6)
+    if half_cells is not None:
+        inside_mask = np.ones(dist_km.shape, dtype=bool)
+    else:
+        inside_mask = dist_km <= (window_radius_km + 1e-6)
+
+    if (
+        clip_center_lat is not None
+        and clip_center_lon is not None
+        and clip_radius_km is not None
+    ):
+        clip_dist_km = haversine_km(grid_lat, grid_lon, clip_center_lat, clip_center_lon)
+        inside_mask &= clip_dist_km <= (clip_radius_km + 1e-6)
+        if not inside_mask[half, half] and clip_dist_km[half, half] <= clip_radius_km + spacing_km * 0.6:
+            inside_mask[half, half] = True
+
     inside_rows, inside_cols = np.where(inside_mask)
 
     center_rc = (half, half)
-    center_idx = int(
-        np.flatnonzero((inside_rows == center_rc[0]) & (inside_cols == center_rc[1]))[0]
-    )
+    center_matches = np.flatnonzero((inside_rows == center_rc[0]) & (inside_cols == center_rc[1]))
+    center_idx = int(center_matches[0]) if center_matches.size > 0 else None
 
     return {
         "shape": grid_lat.shape,
@@ -184,9 +205,10 @@ def map_patch_to_grid(
             "unc_attrs": {},
         }
 
-    # Filter swath pixels within radius + generous margin before LUT conversion
+    # Filter swath pixels within max grid cell distance + generous margin before LUT conversion
     px_x, px_y = _compute_local_xy_km(geo_lat, geo_lon, target_lat, target_lon)
-    search_lim_km = window_radius_km + max_snap_km + 0.5
+    grid_max_r = float(np.max(grid["cell_dist_km"])) if n_cells else window_radius_km
+    search_lim_km = max(window_radius_km, grid_max_r) + max_snap_km + 0.5
     in_local = valid_geo & (px_x * px_x + px_y * px_y <= search_lim_km * search_lim_km)
     if not np.any(in_local):
         return {
@@ -633,8 +655,10 @@ def _map_patch_to_dense_grid(
     geo_lon = np.asarray(ds_geo["longitude"].values, dtype=np.float64)
     zen = np.asarray(ds_geo["sensor_zenith"].values, dtype=np.float32)
     px_x, px_y = _compute_local_xy_km(geo_lat, geo_lon, target_lat, target_lon)
+    grid_max_r = float(np.max(grid["cell_dist_km"])) if grid["n_cells"] else window_radius_km
+    search_lim_km = max(window_radius_km, grid_max_r) + 2.0
     near = np.isfinite(geo_lat) & np.isfinite(geo_lon) & np.isfinite(zen)
-    near &= (px_x * px_x + px_y * px_y) <= (window_radius_km + 2.0) ** 2
+    near &= (px_x * px_x + px_y * px_y) <= search_lim_km * search_lim_km
     rr, cc = np.where(near)
     raw = np.asarray(ds_obs["I05"].values)[rr, cc]
     bt = convert_i05_raw_to_kelvin(raw, ds_obs["I05_brightness_temperature_lut"], dict(ds_obs["I05"].attrs))
@@ -673,16 +697,22 @@ def exact_extrema_from_cache(
     mad_z_threshold: float, min_deviation_k: float, min_days_for_mad: int,
     max_zenith: float | None, progress_cb: Callable[[dict[str, Any]], None] | None = None,
     include_grid_cells: bool = False,
+    cache_load_lat: float | None = None,
+    cache_load_lon: float | None = None,
+    cache_load_radius_km: float | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]] | None]:
     """Recompute only the summary extrema on every native 375 m grid location."""
     n_dates, n_cells = len(all_dates), grid["n_cells"]
     bt_mat = np.full((len(pass_records), n_cells), np.nan, dtype=np.float32)
     zen_mat = np.full_like(bt_mat, np.nan)
     qf_mat = np.full(bt_mat.shape, -1, dtype=np.int16)
+    load_lat = cache_load_lat if cache_load_lat is not None else target_lat
+    load_lon = cache_load_lon if cache_load_lon is not None else target_lon
+    load_rad = cache_load_radius_km if cache_load_radius_km is not None else window_radius_km
     for pi, rec in enumerate(pass_records):
         cached = patch_cache.load(
             satellite=rec["satellite"], source=rec["source_used"], pair_key=rec["pair_key"],
-            target_lat=target_lat, target_lon=target_lon, window_radius_km=window_radius_km,
+            target_lat=load_lat, target_lon=load_lon, window_radius_km=load_rad,
         )
         if cached is None:
             continue
@@ -795,7 +825,7 @@ def exact_extrema_from_cache(
                 "distance_km": round(float(grid["cell_dist_km"][ci]), 3),
                 "mean_bt_c": round(mk - KELVIN_TO_CELSIUS_OFFSET, 2) if mk is not None else None,
                 "valid_days": int(counts[ci]),
-                "is_center": ci == grid["center_idx"],
+                "is_center": (grid["center_idx"] is not None and ci == grid["center_idx"]),
                 "is_coldest": ci == cold_idx,
                 "is_warmest": ci == warm_idx,
             })
@@ -823,6 +853,11 @@ def run_multiday_query(
     max_zenith: float | None = None,
     max_workers: int = 4,
     export_full_resolution: bool = False,
+    grid_half_cells: int | None = None,
+    clip_center_lat: float | None = None,
+    clip_center_lon: float | None = None,
+    clip_radius_km: float | None = None,
+    cache_only: bool = False,
     progress_cb: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Execute a full multi-day average query for a single VIIRS satellite."""
@@ -838,23 +873,6 @@ def run_multiday_query(
     all_dates = _iter_dates_inclusive(start_date, end_date)
     n_days = len(all_dates)
 
-    if progress_cb:
-        progress_cb(
-            {
-                "phase": "search",
-                "message": f"正在向 NASA CMR 检索 {sat_label}（{start_date} ~ {end_date}）的全部夜间轨次…",
-                "completed_passes": 0,
-                "total_passes": 0,
-                "downloaded_mb": 0.0,
-            }
-        )
-
-    auth = earthdata_login_noninteractive()
-    effective_fetch_mode = (
-        "download" if keep_files else (fetch_mode if fetch_mode in {"range", "download"} else "range")
-    )
-
-    temporal = (f"{start_date}T00:00:00Z", f"{end_date}T23:59:59Z")
     if mode == "nrt":
         source_order = ["nrt"] if "nrt" in sat_products_map else []
     elif mode == "archive":
@@ -867,67 +885,146 @@ def run_multiday_query(
             f"{sat_label} 不支持 {mode} 模式（仅支持：{'/'.join(sat_products_map.keys())}）。"
         )
 
+    effective_fetch_mode = (
+        "download" if keep_files else (fetch_mode if fetch_mode in {"range", "download"} else "range")
+    )
+    data_dir_path = Path(data_dir)
+    data_dir_path.mkdir(parents=True, exist_ok=True)
+    patch_cache = PatchCache(data_dir_path / "patch_cache")
+    cache_load_lat = clip_center_lat if clip_center_lat is not None else lat
+    cache_load_lon = clip_center_lon if clip_center_lon is not None else lon
+    cache_load_radius = clip_radius_km if clip_radius_km is not None else window_radius_km
+
     warnings: list[str] = []
     pairs_by_key: dict[str, GranulePair] = {}
     sources_used_set: set[str] = set()
     products_used: dict[str, str] = {}
+    cached_entries_by_key: dict[str, dict[str, Any]] = {}
+    auth = None
 
-    for src in source_order:
-        products = sat_products_map[src]
-        try:
-            l1b_res = earthaccess.search_data(
-                short_name=products["l1b"],
-                point=(lon, lat),
-                temporal=temporal,
-                day_night_flag="night",
+    if cache_only:
+        if progress_cb:
+            progress_cb(
+                {
+                    "phase": "search",
+                    "message": f"正在从本地补丁缓存检索 {sat_label}（{start_date} ~ {end_date}）的夜间轨次…",
+                    "completed_passes": 0,
+                    "total_passes": 0,
+                    "downloaded_mb": 0.0,
+                }
             )
-            geo_res = earthaccess.search_data(
-                short_name=products["geo"],
-                point=(lon, lat),
-                temporal=temporal,
-                day_night_flag="night",
-            )
-        except Exception as exc:
-            raise VIIRSError(f"查询 NASA CMR ({sat_label} / {src}) 失败：{exc}") from exc
-
-        matched = pair_granules(
-            l1b_res,
-            geo_res,
+        entries = patch_cache.list_covering_entries(
             satellite=sat_id,
-            satellite_label=sat_label,
-            source=src,
-            products=products,
+            sources=source_order,
+            start_date=start_date,
+            end_date=end_date,
+            target_lat=cache_load_lat,
+            target_lon=cache_load_lon,
+            window_radius_km=cache_load_radius,
         )
-        added = 0
-        for p in matched:
-            if p.pair_key not in pairs_by_key:
-                pairs_by_key[p.pair_key] = p
-                added += 1
-        if added > 0:
+        for e in entries:
+            pk = e["pair_key"]
+            src = e["source"]
+            pairs_by_key[pk] = GranulePair(
+                pair_key=pk,
+                overpass_utc=e["overpass_utc"],
+                l1b_granule=None,
+                geo_granule=None,
+                l1b_granule_id=pk,
+                geo_granule_id=pk,
+                satellite=sat_id,
+                satellite_label=sat_label,
+                source=src,
+                products=dict(sat_products_map.get(src, {})),
+            )
+            cached_entries_by_key[pk] = e
             sources_used_set.add(src)
-            if not products_used:
-                products_used = dict(products)
+            if not products_used and src in sat_products_map:
+                products_used = dict(sat_products_map[src])
+        pairs = sorted(pairs_by_key.values(), key=lambda p: p.overpass_utc or p.pair_key)
+        if not pairs:
+            raise NoGranulesError(
+                f"本地补丁缓存中未找到 {start_date} ~ {end_date} 覆盖该搜索范围的 {sat_label} 夜间轨次数据，未发起额外下载；请先重新执行原多日平均查询。"
+            )
+    else:
+        if progress_cb:
+            progress_cb(
+                {
+                    "phase": "search",
+                    "message": f"正在向 NASA CMR 检索 {sat_label}（{start_date} ~ {end_date}）的全部夜间轨次…",
+                    "completed_passes": 0,
+                    "total_passes": 0,
+                    "downloaded_mb": 0.0,
+                }
+            )
 
-        # In auto mode, only supplement with NRT if some requested dates aren't covered by archive
-        if mode == "auto" and src == "archive":
-            covered_days = {p.overpass_utc[:10] for p in pairs_by_key.values() if p.overpass_utc}
-            missing_days = [d for d in all_dates if d not in covered_days]
-            if not missing_days:
-                break
+        auth = earthdata_login_noninteractive()
+        temporal = (f"{start_date}T00:00:00Z", f"{end_date}T23:59:59Z")
 
-    pairs = sorted(pairs_by_key.values(), key=lambda p: p.overpass_utc or p.pair_key)
-    if not pairs:
-        raise NoGranulesError(
-            f"在 {start_date} ~ {end_date}、坐标 ({lat:.4f}, {lon:.4f}) 未检索到 {sat_label} 的任何夜间配对数据。"
-        )
+        for src in source_order:
+            products = sat_products_map[src]
+            try:
+                l1b_res = earthaccess.search_data(
+                    short_name=products["l1b"],
+                    point=(lon, lat),
+                    temporal=temporal,
+                    day_night_flag="night",
+                )
+                geo_res = earthaccess.search_data(
+                    short_name=products["geo"],
+                    point=(lon, lat),
+                    temporal=temporal,
+                    day_night_flag="night",
+                )
+            except Exception as exc:
+                raise VIIRSError(f"查询 NASA CMR ({sat_label} / {src}) 失败：{exc}") from exc
+
+            matched = pair_granules(
+                l1b_res,
+                geo_res,
+                satellite=sat_id,
+                satellite_label=sat_label,
+                source=src,
+                products=products,
+            )
+            added = 0
+            for p in matched:
+                if p.pair_key not in pairs_by_key:
+                    pairs_by_key[p.pair_key] = p
+                    added += 1
+            if added > 0:
+                sources_used_set.add(src)
+                if not products_used:
+                    products_used = dict(products)
+
+            # In auto mode, only supplement with NRT if some requested dates aren't covered by archive
+            if mode == "auto" and src == "archive":
+                covered_days = {p.overpass_utc[:10] for p in pairs_by_key.values() if p.overpass_utc}
+                missing_days = [d for d in all_dates if d not in covered_days]
+                if not missing_days:
+                    break
+
+        pairs = sorted(pairs_by_key.values(), key=lambda p: p.overpass_utc or p.pair_key)
+        if not pairs:
+            raise NoGranulesError(
+                f"在 {start_date} ~ {end_date}、坐标 ({lat:.4f}, {lon:.4f}) 未检索到 {sat_label} 的任何夜间配对数据。"
+            )
 
     # Preserve 375 m detail for local windows while bounding broad-area grids.
     grid_spacing_km = max(GRID_SPACING_KM, window_radius_km / MAX_GRID_HALF_CELLS)
-    grid = build_local_grid(lat, lon, window_radius_km=window_radius_km, spacing_km=grid_spacing_km)
-    base_session = auth.get_session() if effective_fetch_mode == "range" else None
-    data_dir_path = Path(data_dir)
-    data_dir_path.mkdir(parents=True, exist_ok=True)
-    patch_cache = PatchCache(data_dir_path / "patch_cache")
+    if grid_half_cells is not None:
+        grid_spacing_km = GRID_SPACING_KM
+    grid = build_local_grid(
+        lat,
+        lon,
+        window_radius_km=window_radius_km,
+        spacing_km=grid_spacing_km,
+        half_cells=grid_half_cells,
+        clip_center_lat=clip_center_lat,
+        clip_center_lon=clip_center_lon,
+        clip_radius_km=clip_radius_km,
+    )
+    base_session = auth.get_session() if (not cache_only and auth is not None and effective_fetch_mode == "range") else None
 
     lock = threading.Lock()
     completed = 0
@@ -1006,14 +1103,29 @@ def run_multiday_query(
         range_attempt_retry_b = 0
 
         # Check local patch cache first (0 bytes downloaded!)
-        cached = patch_cache.load(
-            satellite=pair.satellite,
-            source=pair.source,
-            pair_key=pair.pair_key,
-            target_lat=lat,
-            target_lon=lon,
-            window_radius_km=window_radius_km,
-        )
+        entry_info = cached_entries_by_key.get(pair.pair_key)
+        if entry_info is not None:
+            cached = patch_cache.load_path(entry_info["path"])
+        else:
+            cached = patch_cache.load(
+                satellite=pair.satellite,
+                source=pair.source,
+                pair_key=pair.pair_key,
+                target_lat=lat,
+                target_lon=lon,
+                window_radius_km=window_radius_km,
+            )
+            if cached is None and (
+                clip_center_lat is not None and clip_center_lon is not None and clip_radius_km is not None
+            ):
+                cached = patch_cache.load(
+                    satellite=pair.satellite,
+                    source=pair.source,
+                    pair_key=pair.pair_key,
+                    target_lat=clip_center_lat,
+                    target_lon=clip_center_lon,
+                    window_radius_km=clip_radius_km,
+                )
         if cached is not None:
             ds_obs_c, ds_geo_c = cached
             mapped = map_patch_to_grid(
@@ -1038,6 +1150,11 @@ def run_multiday_query(
                 "cache_hit": True,
                 "mapped": mapped,
             }
+
+        if cache_only:
+            with lock:
+                warnings.append(f"{pair.pair_key} 不在本地补丁缓存中，已跳过（未下载）")
+            return None
 
         with lock:
             cache_misses += 1
@@ -1271,7 +1388,19 @@ def run_multiday_query(
             "total_passes": total_passes,
             "downloaded_mb": round(total_dl / (1024 * 1024), 2),
         })
-    exact_grid = build_local_grid(lat, lon, window_radius_km=window_radius_km, spacing_km=GRID_SPACING_KM)
+    exact_grid = (
+        grid
+        if grid_half_cells is not None
+        else build_local_grid(
+            lat,
+            lon,
+            window_radius_km=window_radius_km,
+            spacing_km=GRID_SPACING_KM,
+            clip_center_lat=clip_center_lat,
+            clip_center_lon=clip_center_lon,
+            clip_radius_km=clip_radius_km,
+        )
+    )
     exact_cold, exact_warm, exact_cells = exact_extrema_from_cache(
         grid=exact_grid, all_dates=all_dates, pass_records=pass_records,
         patch_cache=patch_cache, target_lat=lat, target_lon=lon,
@@ -1281,6 +1410,9 @@ def run_multiday_query(
         min_days_for_mad=4, max_zenith=max_zenith,
         progress_cb=progress_cb,
         include_grid_cells=export_full_resolution,
+        cache_load_lat=cache_load_lat,
+        cache_load_lon=cache_load_lon,
+        cache_load_radius_km=cache_load_radius,
     )
     if exact_cold:
         agg["coldest_mean"] = exact_cold
@@ -1334,6 +1466,11 @@ def run_multiday_query(
             "keep_files": keep_files,
             "fetch_mode": effective_fetch_mode,
             "window_radius_km": window_radius_km,
+            "grid_half_cells": grid_half_cells,
+            "clip_center_lat": clip_center_lat,
+            "clip_center_lon": clip_center_lon,
+            "clip_radius_km": clip_radius_km,
+            "cache_only": cache_only,
             "min_bt_c": min_bt_c,
             "max_bt_c": max_bt_c,
             "filter_bad_qf": filter_bad_qf,
