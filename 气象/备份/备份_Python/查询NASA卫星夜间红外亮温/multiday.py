@@ -267,14 +267,20 @@ def map_patch_to_grid(
     gx = grid["cell_dx_km"]
     gy = grid["cell_dy_km"]
 
-    batch = 512
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(np.column_stack((lx_f, ly_f)))
+    scale = float(np.asarray(unc_attrs.get("scale_factor", 0.006138)).item())
+    fill_u = int(np.asarray(unc_attrs.get("_FillValue", -1)).item())
+    vmin_u = int(np.asarray(unc_attrs.get("valid_min", 0)).item())
+    vmax_u = int(np.asarray(unc_attrs.get("valid_max", 127)).item())
+
+    batch = 50_000
     for i0 in range(0, n_cells, batch):
         i1 = min(n_cells, i0 + batch)
-        dx = gx[i0:i1, None] - lx_f[None, :]
-        dy = gy[i0:i1, None] - ly_f[None, :]
-        d2 = dx * dx + dy * dy
-        best_j = np.argmin(d2, axis=1)
-        best_d = np.sqrt(d2[np.arange(i1 - i0), best_j])
+        best_d, best_j = tree.query(np.column_stack((gx[i0:i1], gy[i0:i1])), k=1)
+        best_d = np.asarray(best_d, dtype=np.float64)
+        best_j = np.asarray(best_j, dtype=np.int64)
 
         # Adaptive snap tolerance for wide-angle bow-tie stretch, capped cleanly.
         best_zen = zen_f[best_j]
@@ -293,10 +299,6 @@ def map_patch_to_grid(
             if unc_f is not None:
                 u_arr = np.asarray(unc_f[j_ok], dtype=np.int16)
                 out_unc_idx[idx_ok] = u_arr
-                scale = float(np.asarray(unc_attrs.get("scale_factor", 0.006138)).item())
-                fill_u = int(np.asarray(unc_attrs.get("_FillValue", -1)).item())
-                vmin_u = int(np.asarray(unc_attrs.get("valid_min", 0)).item())
-                vmax_u = int(np.asarray(unc_attrs.get("valid_max", 127)).item())
                 u_ok = (u_arr != fill_u) & (u_arr >= vmin_u) & (u_arr <= vmax_u)
                 out_unc_pct[idx_ok] = np.where(u_ok, 1.0 + scale * (u_arr.astype(np.float64) ** 2), np.nan)
 
