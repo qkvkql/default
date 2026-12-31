@@ -19,7 +19,7 @@ import webbrowser
 sys.stdout.reconfigure(encoding="utf-8")
 
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 1005
 OSCAR_SEARCH_URL = "https://oscar.wmo.int/surface/rest/api/search/station"
 POGODAIKLIMAT_STATION_URL = "https://www.pogodaiklimat.ru/station/{station_id}.htm"
 ALLOWED_PARAMS = {"wigosId", "territoryName", "page", "items"}

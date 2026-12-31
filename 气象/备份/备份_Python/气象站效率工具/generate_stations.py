@@ -1985,7 +1985,7 @@ def generate_html(stations, output_file="站点大全.html"):
 
         // --- 6. WIGOS Search Page (WMO OSCAR/Surface API) ---
         const OSCAR_API_URL = 'https://oscar.wmo.int/surface/rest/api/search/station';
-        const LOCAL_WIGOS_PROXY_URL = 'http://127.0.0.1:8765/api/oscar/search/station';
+        const LOCAL_WIGOS_PROXY_URL = 'http://127.0.0.1:1005/api/oscar/search/station';
         const WIGOS_COUNTRIES = {wigos_countries_json};
 
         let wigosSearchInitialized = false;
@@ -2049,7 +2049,7 @@ def generate_html(stations, output_file="站点大全.html"):
             const officialUrl = `https://www.pogodaiklimat.ru/station/${{stationId}}.htm`;
             const proxyUrl = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
                 ? `/api/pogodaiklimat/station?id=${{encodeURIComponent(stationId)}}`
-                : `http://127.0.0.1:8765/api/pogodaiklimat/station?id=${{encodeURIComponent(stationId)}}`;
+                : `http://127.0.0.1:1005/api/pogodaiklimat/station?id=${{encodeURIComponent(stationId)}}`;
             return {{ officialUrl, proxyUrl }};
         }}
 
