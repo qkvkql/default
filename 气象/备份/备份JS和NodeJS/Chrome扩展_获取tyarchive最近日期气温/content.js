@@ -326,8 +326,11 @@
       border-top: 1px solid #334155;
       padding-top: 9px;
     }
-    #direct-retrieve-btn, #direct-copy-btn {
-      width: 100%;
+    #direct-retrieve-row {
+      display: flex;
+      gap: 6px;
+    }
+    #direct-retrieve-btn, #retrieve-all-dates-btn, #direct-copy-btn {
       border: 1px solid #3b82f6;
       border-radius: 8px;
       background: #1d4ed8;
@@ -336,10 +339,22 @@
       font-weight: 700;
       cursor: pointer;
     }
-    #direct-retrieve-btn { padding: 11px 10px; font-size: 14px; }
-    #direct-copy-btn { padding: 6px 10px; font-size: 12px; }
+    #direct-retrieve-btn, #retrieve-all-dates-btn {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 6px;
+      font-size: 12px;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    #retrieve-all-dates-btn {
+      background: #f72585;
+      border-color: #f72585;
+    }
+    #direct-copy-btn { width: 100%; padding: 6px 10px; font-size: 12px; }
     #direct-retrieve-btn:hover, #direct-copy-btn:hover { background: #2563eb; }
-    #direct-retrieve-btn:disabled { opacity: 0.65; cursor: wait; }
+    #retrieve-all-dates-btn:hover { background: #e01a74; border-color: #e01a74; }
+    #direct-retrieve-btn:disabled, #retrieve-all-dates-btn:disabled { opacity: 0.65; cursor: wait; }
     #direct-result[hidden] { display: none; }
     #direct-result { margin-top: 8px; }
     #direct-result-text {
@@ -790,7 +805,10 @@
         </div>
       </div>
       <div id="direct-retrieve-section">
-        <button id="direct-retrieve-btn" type="button" title="获取当前站点数据，均温仅从页内获取">Directly Retrieve</button>
+        <div id="direct-retrieve-row">
+          <button id="direct-retrieve-btn" type="button" title="获取当前站点数据，均温仅从页内获取">Directly Retrieve</button>
+          <button id="retrieve-all-dates-btn" type="button" title="获取当前站点所有日期的 min/max/avg（仅页内数据视图），直接复制到剪贴板">Retrieve All Dates</button>
+        </div>
         <div id="direct-result" hidden>
           <pre id="direct-result-text" aria-live="polite"></pre>
           <button id="direct-copy-btn" type="button">Copy result</button>
@@ -813,6 +831,7 @@
   const fetchExternalAvgToggle = shadow.getElementById('fetch-external-avg-toggle');
   const hourlyExtremaToggle = shadow.getElementById('hourly-extrema-toggle');
   const directRetrieveBtn = shadow.getElementById('direct-retrieve-btn');
+  const retrieveAllDatesBtn = shadow.getElementById('retrieve-all-dates-btn');
   const directResult = shadow.getElementById('direct-result');
   const directResultText = shadow.getElementById('direct-result-text');
   const directCopyBtn = shadow.getElementById('direct-copy-btn');
@@ -1381,23 +1400,14 @@
                 nativeContainer = nativeContainer.parentElement;
               }
 
-              // Convert table rows to the same tab-separated text that showTextDataView expects.
-              // Table columns (0-indexed): 0=日期, 1=日降水量, 2=累计曲线, 3=9120气候值(降水),
-              //   4=平均气温, 5=最高气温, 6=最低气温, 7=5日滑动均温, …
-              // showTextDataView reads: cols[5]=max, cols[6]=min — matches exactly.
-              const rows = Array.from(tbl.querySelectorAll('tbody tr'));
-              if (!rows.length) {
+              const tableData = readNativeDataViewTable(tbl);
+              if (!tableData) {
                 console.warn('[Tyarchive] rt-data-view-table has no body rows');
                 return;
               }
-              const tsvLines = rows.map(tr => {
-                const cells = Array.from(tr.querySelectorAll('td'));
-                return cells.map(td => (td.textContent || '').trim()).join('\t');
-              });
-              const syntheticText = tsvLines.join('\n');
-              console.log('[Tyarchive] Converted table to TSV, rows:', rows.length);
+              console.log('[Tyarchive] Converted table to TSV, seriesNames:', tableData.seriesNames);
               // Fetch chart title separately for native data-view path
-              fetchChartTitle().then(title => showTextDataView(syntheticText, title, pageDoc));
+              fetchChartTitle().then(title => showTextDataView(tableData.data, title, pageDoc, tableData.seriesNames));
             }, 60);
 
             return; // handled
@@ -1471,28 +1481,88 @@
     return text === 'NaN' || text === '-' ? '' : text;
   }
 
-  function findTemperatureRow(rawText, targetMMDD, seriesNames = []) {
-    const parts = targetMMDD.match(/^(\d{2})-(\d{2})$/);
-    if (!parts) return null;
-    const targetDate = `${parts[1]}月${parts[2]}日`;
-    const cols = String(rawText || '').split('\n')
-      .map(line => line.trim().split('\t'))
-      .find(row => row.length >= 7 && row[0].trim().startsWith(targetDate));
-    if (!cols) return null;
+  function readNativeDataViewTable(table) {
+    let headerCells = Array.from(table.querySelectorAll('thead th'));
+    if (!headerCells.length) {
+      const firstRow = table.querySelector('tr');
+      if (firstRow) headerCells = Array.from(firstRow.querySelectorAll('th'));
+    }
+    const headers = headerCells.map(cell => (cell.textContent || '').trim());
+    const rows = Array.from(table.querySelectorAll('tbody tr'));
+    if (!rows.length) return null;
+    const dateCol = headers.findIndex(h => /日期/.test(h));
+    const lines = rows.map(row => {
+      const cells = Array.from(row.querySelectorAll('td'))
+        .map(cell => (cell.textContent || '').trim());
+      if (dateCol > 0 && dateCol < cells.length) {
+        const [dateCell] = cells.splice(dateCol, 1);
+        cells.unshift(dateCell);
+      }
+      return cells.join('\t');
+    });
+    const seriesNames = dateCol >= 0
+      ? headers.filter((_, i) => i !== dateCol)
+      : headers.slice(1);
+    return { ok: true, data: lines.join('\n'), seriesNames };
+  }
 
-    // Use named temperature series when available, with the native table order
-    // as a fallback for data views that do not include series names.
+  function resolveTemperatureColumns(seriesNames = []) {
     const names = seriesNames.map(name => String(name || '').replace(/\s/g, '').replace(/[（(].*$/, ''));
     const avgIndex = names.findIndex(name => /^(日)?(平均气温|平均温度|均温)$/.test(name));
     const maxIndex = names.findIndex(name => /^(日)?(最高气温|最高温度|最高温)$/.test(name));
     const minIndex = names.findIndex(name => /^(日)?(最低气温|最低温度|最低温)$/.test(name));
-    const named = avgIndex >= 0 && maxIndex >= 0 && minIndex >= 0;
-    return {
-      date: cols[0].trim(),
-      avg: cleanTemperatureCell(cols[named ? avgIndex + 1 : 4]),
-      max: cleanTemperatureCell(cols[named ? maxIndex + 1 : 5]),
-      min: cleanTemperatureCell(cols[named ? minIndex + 1 : 6])
-    };
+    if (avgIndex >= 0 || maxIndex >= 0 || minIndex >= 0) {
+      const resolved = {
+        avgCol: avgIndex >= 0 ? avgIndex + 1 : -1,
+        maxCol: maxIndex >= 0 ? maxIndex + 1 : -1,
+        minCol: minIndex >= 0 ? minIndex + 1 : -1
+      };
+      console.log('[Tyarchive] Resolved temperature columns by name:', resolved, 'from:', seriesNames);
+      return resolved;
+    }
+    // Fall back to legacy fixed order if headers are absent or don't match known names.
+    console.warn('[Tyarchive] Falling back to legacy temperature columns (4/5/6); seriesNames:', seriesNames);
+    return { avgCol: 4, maxCol: 5, minCol: 6 };
+  }
+
+  function parseTemperatureRows(rawText, seriesNames = []) {
+    const { avgCol, maxCol, minCol } = resolveTemperatureColumns(seriesNames);
+    const cell = (row, col) => (col >= 0 && col < row.length ? cleanTemperatureCell(row[col]) : '');
+    return String(rawText || '').split('\n')
+      .map(line => line.trim().split('\t'))
+      .filter(row => row.length >= 2 && row[0].trim() !== '')
+      .map(row => ({
+        date: row[0].trim(),
+        avg: cell(row, avgCol),
+        max: cell(row, maxCol),
+        min: cell(row, minCol)
+      }));
+  }
+
+  function findTemperatureRow(rawText, targetMMDD, seriesNames = []) {
+    const parts = targetMMDD.match(/^(\d{2})-(\d{2})$/);
+    if (!parts) return null;
+    const targetDate = `${parts[1]}月${parts[2]}日`;
+    return parseTemperatureRows(rawText, seriesNames)
+      .find(row => row.date.startsWith(targetDate)) || null;
+  }
+
+  function formatDirectRetrieveResult(temperatures, station) {
+    const labelParts = station.label.match(/^([A-Za-z0-9]+)\s*[-－–]\s*(.+)$/);
+    const stationId = labelParts ? labelParts[1].trim() : station.id;
+    const division = labelParts ? labelParts[2].trim() : '';
+
+    const latMatch = station.metadata.match(/纬度\s*[:：]\s*([+-]?\d+(?:\.\d+)?)/);
+    const lonMatch = station.metadata.match(/经度\s*[:：]\s*([+-]?\d+(?:\.\d+)?)/);
+    const elevMatch = station.metadata.match(/海拔\s*[:：]\s*([+-]?\d+(?:\.\d+)?)/);
+
+    return [
+      temperatures.join('\t'),
+      stationId,
+      `${latMatch ? latMatch[1] : ''}\t${lonMatch ? lonMatch[1] : ''}`,
+      elevMatch ? elevMatch[1] : '',
+      division
+    ].join('\n');
   }
 
   async function writeClipboard(text) {
@@ -1563,14 +1633,7 @@
       const style = pageWindow.getComputedStyle(element);
       return !!rect.width && !!rect.height && style.display !== 'none' && style.visibility !== 'hidden';
     };
-    const readTable = table => {
-      const rows = Array.from(table.querySelectorAll('tbody tr'));
-      const lines = rows.map(row => Array.from(row.querySelectorAll('td'))
-        .map(cell => (cell.textContent || '').trim()).join('\t'));
-      const headers = Array.from(table.querySelectorAll('thead th'))
-        .map(cell => (cell.textContent || '').trim());
-      return lines.length ? { ok: true, data: lines.join('\n'), seriesNames: headers.slice(1) } : null;
-    };
+    const readTable = table => readNativeDataViewTable(table);
     const existing = Array.from(pageDoc.querySelectorAll('table.rt-data-view-table')).find(isVisible);
     if (existing) return readTable(existing);
 
@@ -1615,6 +1678,17 @@
     }
   }
 
+  async function fetchSelectedStationChart(station) {
+    let chart = null;
+    try {
+      chart = await sendExtensionRequest({ action: 'triggerDataViewMain', stationLabel: station.label });
+    } catch (error) {
+      console.warn('[Tyarchive] Direct chart extraction unavailable:', error.message);
+    }
+    if (!chart?.ok || !chart.data) chart = await readSelectedNativeDataView(station);
+    return chart;
+  }
+
   directRetrieveBtn.addEventListener('click', async () => {
     // A typed query or an empty search box is not a selected station.
     const station = getSelectedPageStation();
@@ -1636,13 +1710,7 @@
     directResult.hidden = true;
     directCopyBtn.textContent = 'Copy result';
     try {
-      let chart = null;
-      try {
-        chart = await sendExtensionRequest({ action: 'triggerDataViewMain', stationLabel: station.label });
-      } catch (error) {
-        console.warn('[Tyarchive] Direct chart extraction unavailable:', error.message);
-      }
-      if (!chart?.ok || !chart.data) chart = await readSelectedNativeDataView(station);
+      const chart = await fetchSelectedStationChart(station);
       if (!chart?.ok || !chart.data) {
         showToast('未找到当前选中站点的图表数据');
         return;
@@ -1661,7 +1729,7 @@
       }
       const temperatures = [row.min, row.max];
       if (isTemperature(avg)) temperatures.push(avg);
-      directResultText.textContent = [temperatures.join('\t'), station.label, station.metadata].join('\n');
+      directResultText.textContent = formatDirectRetrieveResult(temperatures, station);
       directResult.hidden = false;
     } catch (error) {
       console.warn('[Tyarchive] Direct retrieval failed:', error.message);
@@ -1670,6 +1738,57 @@
       if (activeOpId === opId) activeOpId = 0;
       directRetrieveBtn.disabled = false;
       directRetrieveBtn.textContent = 'Directly Retrieve';
+    }
+  });
+
+  retrieveAllDatesBtn.addEventListener('click', async () => {
+    const station = getSelectedPageStation();
+    if (!station) {
+      showToast('请先在页面中选定一个站点');
+      return;
+    }
+    if (activeOpId !== 0) {
+      showToast('请等待当前站点数据获取完成后再操作');
+      return;
+    }
+    const opId = ++operationCounter;
+    activeOpId = opId;
+    retrieveAllDatesBtn.disabled = true;
+    retrieveAllDatesBtn.textContent = 'Retrieving…';
+    try {
+      const chart = await fetchSelectedStationChart(station);
+      if (!chart?.ok || !chart.data) {
+        showToast('未找到当前选中站点的图表数据');
+        return;
+      }
+      const rows = parseTemperatureRows(chart.data, chart.seriesNames || [])
+        .filter(row => isTemperature(row.min) || isTemperature(row.max) || isTemperature(row.avg));
+      if (!rows.length) {
+        showToast('数据视图中未找到可用的气温数据');
+        return;
+      }
+      const current = getSelectedPageStation();
+      if (!current || current.label !== station.label || current.metadata !== station.metadata || current.isAuto !== station.isAuto) {
+        showToast('页面站点已切换，请重新获取', 'warning');
+        return;
+      }
+      // Always use the page-internal avg, unaffected by the panel's avg toggles.
+      const tsv = rows
+        .map(row => [station.id, row.date, row.min, row.max, row.avg].join('\t'))
+        .join('\n');
+      const copied = await writeClipboard(tsv);
+      if (copied) {
+        showToast(`✓ 已复制 ${rows.length} 条日期数据 (${station.id})`, 'success');
+      } else {
+        showToast('复制全部日期数据失败');
+      }
+    } catch (error) {
+      console.warn('[Tyarchive] Retrieve all dates failed:', error.message);
+      showToast('获取全部日期数据失败');
+    } finally {
+      if (activeOpId === opId) activeOpId = 0;
+      retrieveAllDatesBtn.disabled = false;
+      retrieveAllDatesBtn.textContent = 'Retrieve All Dates';
     }
   });
 

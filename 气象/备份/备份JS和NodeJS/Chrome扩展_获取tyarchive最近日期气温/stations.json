@@ -654,9 +654,9 @@
     "level1": "四川"
   },
   {
-    "USAF": "50344",
+    "USAF": "",
     "cn_name": "白山景区(上)",
-    "domes_id": "",
+    "domes_id": "50344",
     "level1": "黑龙江"
   },
   {
@@ -673,6 +673,12 @@
   },
   {
     "USAF": "",
+    "cn_name": "兴安",
+    "domes_id": "H2541",
+    "level1": "黑龙江"
+  },
+  {
+    "USAF": "",
     "cn_name": "古源",
     "domes_id": "H2516",
     "level1": "黑龙江"
@@ -681,6 +687,12 @@
     "USAF": "",
     "cn_name": "马林",
     "domes_id": "H2597",
+    "level1": "黑龙江"
+  },
+  {
+    "USAF": "",
+    "cn_name": "盘古",
+    "domes_id": "50241",
     "level1": "黑龙江"
   },
   {
@@ -709,13 +721,25 @@
   },
   {
     "USAF": "",
-    "cn_name": "大贵",
+    "cn_name": "木兰大贵",
     "domes_id": "H0894",
     "level1": "黑龙江"
   },
   {
     "USAF": "50468",
     "cn_name": "爱辉",
+    "domes_id": "",
+    "level1": "黑龙江"
+  },
+  {
+    "USAF": "",
+    "cn_name": "二可河",
+    "domes_id": "H8091",
+    "level1": "黑龙江"
+  },
+  {
+    "USAF": "50557",
+    "cn_name": "嫩江",
     "domes_id": "",
     "level1": "黑龙江"
   },
@@ -729,6 +753,12 @@
     "USAF": "",
     "cn_name": "尖山农场",
     "domes_id": "",
+    "level1": "黑龙江"
+  },
+  {
+    "USAF": "",
+    "cn_name": "青岭",
+    "domes_id": "H3623",
     "level1": "黑龙江"
   },
   {
@@ -768,6 +798,12 @@
     "level1": "湖南"
   },
   {
+    "USAF": "",
+    "cn_name": "旺清门",
+    "domes_id": "L3545",
+    "level1": "辽宁"
+  },
+  {
     "USAF": "54276",
     "cn_name": "靖宇",
     "domes_id": "",
@@ -789,6 +825,12 @@
     "USAF": "",
     "cn_name": "临江桦树",
     "domes_id": "E9328",
+    "level1": "吉林省"
+  },
+  {
+    "USAF": "",
+    "cn_name": "临江聚宝",
+    "domes_id": "54380",
     "level1": "吉林省"
   },
   {
@@ -831,6 +873,12 @@
     "USAF": "",
     "cn_name": "鄂温克民族苏木",
     "domes_id": "C0098",
+    "level1": "内蒙古"
+  },
+  {
+    "USAF": "",
+    "cn_name": "扎格达木丹",
+    "domes_id": "C0278",
     "level1": "内蒙古"
   },
   {
@@ -891,6 +939,12 @@
     "USAF": "",
     "cn_name": "马场五队",
     "domes_id": "",
+    "level1": "内蒙古"
+  },
+  {
+    "USAF": "",
+    "cn_name": "金騋农牧场上护林",
+    "domes_id": "C0116",
     "level1": "内蒙古"
   },
   {
@@ -1195,6 +1249,12 @@
   },
   {
     "USAF": "",
+    "cn_name": "康保满意",
+    "domes_id": "B3263",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
     "cn_name": "赵顺",
     "domes_id": "BB886",
     "level1": "河北"
@@ -1207,6 +1267,12 @@
   },
   {
     "USAF": "",
+    "cn_name": "段庄营",
+    "domes_id": "B3272",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
     "cn_name": "前大脑袋",
     "domes_id": "BB112",
     "level1": "河北"
@@ -1215,6 +1281,30 @@
     "USAF": "",
     "cn_name": "御道口",
     "domes_id": "B3542",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "三道河口",
+    "domes_id": "BA918",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "月亮山",
+    "domes_id": "B2036",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "压岱",
+    "domes_id": "BB107",
+    "level1": "河北"
+  },
+  {
+    "USAF": "",
+    "cn_name": "园山子",
+    "domes_id": "BB110",
     "level1": "河北"
   },
   {
@@ -1245,6 +1335,12 @@
     "USAF": "",
     "cn_name": "神池八角",
     "domes_id": "B5539",
+    "level1": "山西"
+  },
+  {
+    "USAF": "",
+    "cn_name": "神池长畛",
+    "domes_id": "B5517",
     "level1": "山西"
   },
   {
