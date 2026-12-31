@@ -354,6 +354,21 @@
 
     .conversion-row .control-field { min-width: 0; }
 
+    .coordinates-elevation {
+      grid-column: 2 / -1;
+      color: #596372;
+      font-size: .85rem;
+    }
+
+    .coordinates-elevation output {
+      display: inline;
+      color: #202631;
+      font-size: inherit;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      white-space: pre-wrap;
+    }
+
     .case-buttons {
       display: flex;
       flex-wrap: wrap;
@@ -586,7 +601,8 @@
 
     @media (max-width: 520px) {
       .conversion-row { grid-template-columns: 1fr 1fr; }
-      .conversion-category { grid-column: 1 / -1; }
+      .conversion-category,
+      .coordinates-elevation { grid-column: 1 / -1; }
     }
 
     @media (max-width: 620px) {
@@ -680,6 +696,9 @@
             <div class="control-field">
               <label for="coordinates-standard">Standard (latitude, longitude)</label>
               <input id="coordinates-standard" type="text" readonly aria-label="Standard coordinates: latitude, tab, longitude">
+            </div>
+            <div class="coordinates-elevation">
+              Elevation: <output id="coordinates-elevation" aria-live="polite">—</output>
             </div>
           </div>
           <div class="conversion-row">
@@ -902,7 +921,7 @@
       });
     }
 
-    function convertCoordinates(value) {
+    function parseCoordinates(value) {
       const matches = [...value.matchAll(/(?:(N|S|E|W|北纬|南纬|东经|西经)\s*)?([+-]?\d+(?:\.\d+)?)(?:\s*°|\s*度)?(?:\s*(\d+(?:\.\d+)?)\s*(?:['′’分])(?:\s*(\d+(?:\.\d+)?)\s*(?:["″”秒]))?)?\s*(?:(N|S|E|W|北纬|南纬|东经|西经))?/gi)];
       const coordinates = matches.map(match => {
         const direction = (match[1] || match[5] || "").toUpperCase();
@@ -922,7 +941,7 @@
         return { direction, number, text };
       });
 
-      if (coordinates.length !== 2 || coordinates.some(({ number }) => !Number.isFinite(number))) return "";
+      if (coordinates.length !== 2 || coordinates.some(({ number }) => !Number.isFinite(number))) return null;
       const latitudeDirections = ["N", "S", "北纬", "南纬"];
       const longitudeDirections = ["E", "W", "东经", "西经"];
       let latitude;
@@ -939,9 +958,17 @@
         if (!latitude) latitude = untagged[0];
         else longitude = untagged[0];
       }
-      if (!latitude || !longitude) return "";
-      if (Math.abs(latitude.number) > 90 || Math.abs(longitude.number) > 180) return "";
-      return `${latitude.text}\t${longitude.text}`;
+      if (!latitude || !longitude) return null;
+      if (Math.abs(latitude.number) > 90 || Math.abs(longitude.number) > 180) return null;
+      return {
+        latitude: latitude.number,
+        longitude: longitude.number,
+        standard: `${latitude.text}\t${longitude.text}`
+      };
+    }
+
+    function convertCoordinates(value) {
+      return parseCoordinates(value)?.standard || "";
     }
 
     // A number is an integer or decimal, optionally with a leading sign.
@@ -1117,8 +1144,97 @@
     bindConversion("kelvin-value", "celsius-from-kelvin", value => value - 273.15, value => value + 273.15);
     const coordinatesOriginal = document.querySelector("#coordinates-original");
     const coordinatesStandard = document.querySelector("#coordinates-standard");
+    const coordinatesElevation = document.querySelector("#coordinates-elevation");
+    const elevationCache = new Map();
+    let elevationTimer = null;
+    let elevationController = null;
+    let elevationRequestId = 0;
+
+    function setElevationOutput(text) {
+      coordinatesElevation.value = text;
+      coordinatesElevation.textContent = text;
+    }
+
+    function formatElevation(meters, source) {
+      const feet = meters * 3.280839895;
+      const metersText = Number(meters.toFixed(1)).toString();
+      const feetText = String(Math.round(feet));
+      return `${metersText}\t(${feetText} ft, ${source})`;
+    }
+
+    async function fetchElevationFromProviders(latitude, longitude, signal) {
+      const latParam = latitude.toFixed(6);
+      const lonParam = longitude.toFixed(6);
+
+      try {
+        const response = await fetch(
+          `https://api.open-meteo.com/v1/elevation?latitude=${encodeURIComponent(latParam)}&longitude=${encodeURIComponent(lonParam)}`,
+          { signal }
+        );
+        if (response.ok) {
+          const data = await response.json();
+          const meters = data?.elevation?.[0];
+          if (Number.isFinite(meters)) {
+            return { meters, source: "Open-Meteo, Copernicus 90m" };
+          }
+        }
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+      }
+
+      const fallbackResponse = await fetch(
+        `https://api.open-elevation.com/api/v1/lookup?locations=${encodeURIComponent(`${latParam},${lonParam}`)}`,
+        { signal }
+      );
+      if (!fallbackResponse.ok) throw new Error(`HTTP ${fallbackResponse.status}`);
+      const fallbackData = await fallbackResponse.json();
+      const meters = fallbackData?.results?.[0]?.elevation;
+      if (!Number.isFinite(meters)) throw new Error("Missing elevation value");
+      return { meters, source: "Open-Elevation, SRTM" };
+    }
+
+    function updateCoordinateElevation(parsed) {
+      clearTimeout(elevationTimer);
+      if (elevationController) {
+        elevationController.abort();
+        elevationController = null;
+      }
+      const requestId = ++elevationRequestId;
+
+      if (!parsed) {
+        setElevationOutput("—");
+        return;
+      }
+
+      const cacheKey = `${parsed.latitude.toFixed(6)},${parsed.longitude.toFixed(6)}`;
+      if (elevationCache.has(cacheKey)) {
+        const cached = elevationCache.get(cacheKey);
+        setElevationOutput(formatElevation(cached.meters, cached.source));
+        return;
+      }
+
+      setElevationOutput("Loading...");
+      elevationTimer = setTimeout(async () => {
+        const controller = new AbortController();
+        elevationController = controller;
+        try {
+          const result = await fetchElevationFromProviders(parsed.latitude, parsed.longitude, controller.signal);
+          if (requestId !== elevationRequestId) return;
+          elevationCache.set(cacheKey, result);
+          setElevationOutput(formatElevation(result.meters, result.source));
+        } catch (error) {
+          if (error?.name === "AbortError" || requestId !== elevationRequestId) return;
+          setElevationOutput("Unavailable (network/API error)");
+        } finally {
+          if (elevationController === controller) elevationController = null;
+        }
+      }, 300);
+    }
+
     coordinatesOriginal.addEventListener("input", () => {
-      coordinatesStandard.value = convertCoordinates(coordinatesOriginal.value.trim());
+      const parsed = parseCoordinates(coordinatesOriginal.value.trim());
+      coordinatesStandard.value = parsed ? parsed.standard : "";
+      updateCoordinateElevation(parsed);
     });
     bindConversion("fahrenheit-value", "celsius-from-fahrenheit", value => (value - 32) * 5 / 9, value => value * 9 / 5 + 32);
     bindConversion("feet-value", "centimeters-from-feet", value => value * 30.48, value => value / 30.48);
