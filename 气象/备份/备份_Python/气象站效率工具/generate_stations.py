@@ -216,12 +216,222 @@ def build_details_payload(stations):
     }
 
 # ==========================================
+# Country Name -> WMO 306 / ISO Alpha-3 Code
+# ==========================================
+WIGOS_COUNTRIES = [
+    ("Afghanistan", "AFG"),
+    ("Albania", "ALB"),
+    ("Algeria", "DZA"),
+    ("Andorra", "AND"),
+    ("Angola", "AGO"),
+    ("Antarctica", "ATA"),
+    ("Antigua and Barbuda", "ATG"),
+    ("Argentina", "ARG"),
+    ("Armenia", "ARM"),
+    ("Australia", "AUS"),
+    ("Austria", "AUT"),
+    ("Azerbaijan", "AZE"),
+    ("Bahamas", "BHS"),
+    ("Bahrain", "BHR"),
+    ("Bangladesh", "BGD"),
+    ("Barbados", "BRB"),
+    ("Belarus", "BLR"),
+    ("Belgium", "BEL"),
+    ("Belize", "BLZ"),
+    ("Benin", "BEN"),
+    ("Bermuda", "BMU"),
+    ("Bhutan", "BTN"),
+    ("Bolivia", "BOL"),
+    ("Bosnia and Herzegovina", "BIH"),
+    ("Botswana", "BWA"),
+    ("Brazil", "BRA"),
+    ("Brunei Darussalam", "BRN"),
+    ("Bulgaria", "BGR"),
+    ("Burkina Faso", "BFA"),
+    ("Burundi", "BDI"),
+    ("Cabo Verde", "CPV"),
+    ("Cambodia", "KHM"),
+    ("Cameroon", "CMR"),
+    ("Canada", "CAN"),
+    ("Central African Republic", "CAF"),
+    ("Chad", "TCD"),
+    ("Chile", "CHL"),
+    ("China", "CHN"),
+    ("Colombia", "COL"),
+    ("Comoros", "COM"),
+    ("Congo", "COG"),
+    ("Congo, Democratic Republic of the", "COD"),
+    ("Costa Rica", "CRI"),
+    ("Cote d'Ivoire", "CIV"),
+    ("Croatia", "HRV"),
+    ("Cuba", "CUB"),
+    ("Cyprus", "CYP"),
+    ("Czechia", "CZE"),
+    ("Denmark", "DNK"),
+    ("Djibouti", "DJI"),
+    ("Dominica", "DMA"),
+    ("Dominican Republic", "DOM"),
+    ("Ecuador", "ECU"),
+    ("Egypt", "EGY"),
+    ("El Salvador", "SLV"),
+    ("Equatorial Guinea", "GNQ"),
+    ("Eritrea", "ERI"),
+    ("Estonia", "EST"),
+    ("Eswatini", "SWZ"),
+    ("Ethiopia", "ETH"),
+    ("Fiji", "FJI"),
+    ("Finland", "FIN"),
+    ("France", "FRA"),
+    ("French Guiana", "GUF"),
+    ("French Polynesia", "PYF"),
+    ("Gabon", "GAB"),
+    ("Gambia", "GMB"),
+    ("Georgia", "GEO"),
+    ("Germany", "DEU"),
+    ("Ghana", "GHA"),
+    ("Greece", "GRC"),
+    ("Greenland", "GRL"),
+    ("Grenada", "GRD"),
+    ("Guatemala", "GTM"),
+    ("Guinea", "GIN"),
+    ("Guinea-Bissau", "GNB"),
+    ("Guyana", "GUY"),
+    ("Haiti", "HTI"),
+    ("Honduras", "HND"),
+    ("Hong Kong, China", "HKG"),
+    ("Hungary", "HUN"),
+    ("Iceland", "ISL"),
+    ("India", "IND"),
+    ("Indonesia", "IDN"),
+    ("Iran, Islamic Republic of", "IRN"),
+    ("Iraq", "IRQ"),
+    ("Ireland", "IRL"),
+    ("Israel", "ISR"),
+    ("Italy", "ITA"),
+    ("Jamaica", "JAM"),
+    ("Japan", "JPN"),
+    ("Jordan", "JOR"),
+    ("Kazakhstan", "KAZ"),
+    ("Kenya", "KEN"),
+    ("Kiribati", "KIR"),
+    ("Korea, Democratic People's Republic of", "PRK"),
+    ("Korea, Republic of", "KOR"),
+    ("Kuwait", "KWT"),
+    ("Kyrgyzstan", "KGZ"),
+    ("Lao People's Democratic Republic", "LAO"),
+    ("Latvia", "LVA"),
+    ("Lebanon", "LBN"),
+    ("Lesotho", "LSO"),
+    ("Liberia", "LBR"),
+    ("Libya", "LBY"),
+    ("Liechtenstein", "LIE"),
+    ("Lithuania", "LTU"),
+    ("Luxembourg", "LUX"),
+    ("Macao, China", "MAC"),
+    ("Madagascar", "MDG"),
+    ("Malawi", "MWI"),
+    ("Malaysia", "MYS"),
+    ("Maldives", "MDV"),
+    ("Mali", "MLI"),
+    ("Malta", "MLT"),
+    ("Mauritania", "MRT"),
+    ("Mauritius", "MUS"),
+    ("Mexico", "MEX"),
+    ("Micronesia", "FSM"),
+    ("Moldova, Republic of", "MDA"),
+    ("Monaco", "MCO"),
+    ("Mongolia", "MNG"),
+    ("Montenegro", "MNE"),
+    ("Morocco", "MAR"),
+    ("Mozambique", "MOZ"),
+    ("Myanmar", "MMR"),
+    ("Namibia", "NAM"),
+    ("Nauru", "NRU"),
+    ("Nepal", "NPL"),
+    ("Netherlands", "NLD"),
+    ("New Caledonia", "NCL"),
+    ("New Zealand", "NZL"),
+    ("Nicaragua", "NIC"),
+    ("Niger", "NER"),
+    ("Nigeria", "NGA"),
+    ("North Macedonia", "MKD"),
+    ("Norway", "NOR"),
+    ("Oman", "OMN"),
+    ("Pakistan", "PAK"),
+    ("Palau", "PLW"),
+    ("Palestine", "PSE"),
+    ("Panama", "PAN"),
+    ("Papua New Guinea", "PNG"),
+    ("Paraguay", "PRY"),
+    ("Peru", "PER"),
+    ("Philippines", "PHL"),
+    ("Poland", "POL"),
+    ("Portugal", "PRT"),
+    ("Puerto Rico", "PRI"),
+    ("Qatar", "QAT"),
+    ("Romania", "ROU"),
+    ("Russian Federation", "RUS"),
+    ("Rwanda", "RWA"),
+    ("Samoa", "WSM"),
+    ("San Marino", "SMR"),
+    ("Saudi Arabia", "SAU"),
+    ("Senegal", "SEN"),
+    ("Serbia", "SRB"),
+    ("Seychelles", "SYC"),
+    ("Sierra Leone", "SLE"),
+    ("Singapore", "SGP"),
+    ("Slovakia", "SVK"),
+    ("Slovenia", "SVN"),
+    ("Solomon Islands", "SLB"),
+    ("Somalia", "SOM"),
+    ("South Africa", "ZAF"),
+    ("South Sudan", "SSD"),
+    ("Spain", "ESP"),
+    ("Sri Lanka", "LKA"),
+    ("Sudan", "SDN"),
+    ("Suriname", "SUR"),
+    ("Sweden", "SWE"),
+    ("Switzerland", "CHE"),
+    ("Syrian Arab Republic", "SYR"),
+    ("Tajikistan", "TJK"),
+    ("Tanzania", "TZA"),
+    ("Thailand", "THA"),
+    ("Timor-Leste", "TLS"),
+    ("Togo", "TGO"),
+    ("Tonga", "TON"),
+    ("Trinidad and Tobago", "TTO"),
+    ("Tunisia", "TUN"),
+    ("Turkiye", "TUR"),
+    ("Turkmenistan", "TKM"),
+    ("Tuvalu", "TUV"),
+    ("Uganda", "UGA"),
+    ("Ukraine", "UKR"),
+    ("United Arab Emirates", "ARE"),
+    ("United Kingdom", "GBR"),
+    ("United States", "USA"),
+    ("Uruguay", "URY"),
+    ("Uzbekistan", "UZB"),
+    ("Vanuatu", "VUT"),
+    ("Venezuela", "VEN"),
+    ("Viet Nam", "VNM"),
+    ("Yemen", "YEM"),
+    ("Zambia", "ZMB"),
+    ("Zimbabwe", "ZWE"),
+]
+
+# ==========================================
 # 4. Build HTML Page
 # ==========================================
 def generate_html(stations, output_file="站点大全.html"):
     details_payload = build_details_payload(stations)
     details_json = (
         json.dumps(details_payload, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    wigos_countries_json = (
+        json.dumps([{"name": name, "code": code} for name, code in WIGOS_COUNTRIES], ensure_ascii=False)
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
@@ -239,14 +449,18 @@ def generate_html(stations, output_file="站点大全.html"):
             document.documentElement.classList.add('detail-mode');
         } else if (window.location.hash === '#advanced-sort' || new URLSearchParams(window.location.search).get('view') === 'advanced-sort') {
             document.documentElement.classList.add('advanced-sort-mode');
+        } else if (window.location.hash === '#wigos-search' || new URLSearchParams(window.location.search).get('view') === 'wigos-search') {
+            document.documentElement.classList.add('wigos-search-mode');
         }
     </script>
     <style>
         body { font-family: 'Segoe UI', sans-serif; background-color: #f4f6f8; padding: 20px; margin: 0; }
         html.detail-mode #listView,
-        html.advanced-sort-mode #listView { display: none; }
+        html.advanced-sort-mode #listView,
+        html.wigos-search-mode #listView { display: none; }
         html:not(.detail-mode) #detailView { display: none; }
         html:not(.advanced-sort-mode) #advancedSortView { display: none; }
+        html:not(.wigos-search-mode) #wigosSearchView { display: none; }
         
         /* Control Panel */
         .controls { 
@@ -342,6 +556,14 @@ def generate_html(stations, output_file="站点大全.html"):
             border-radius: 5px;
         }
         .btn-advanced-sort:hover { background-color: #1a252f; }
+        .btn-wigos-search {
+            background-color: #0e7490;
+            padding: 10px 16px;
+            font-size: 16px;
+            font-weight: 600;
+            border-radius: 5px;
+        }
+        .btn-wigos-search:hover { background-color: #0b5d74; }
         .btn.disabled { 
             background-color: #e0e0e0; color: #a0a0a0; 
             pointer-events: none; cursor: not-allowed;
@@ -652,11 +874,262 @@ def generate_html(stations, output_file="站点大全.html"):
             content: "-";
             color: #b0b8c1;
         }
+
+        /* WIGOS Search Page Layout */
+        .wigos-container {
+            max-width: 1180px;
+            margin: 0 auto;
+        }
+        .wigos-panel, .wigos-results-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+        .wigos-panel-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+        .wigos-panel-header h2 {
+            margin: 0;
+            color: #0e7490;
+            font-size: 1.4em;
+        }
+        .wigos-source-note {
+            font-size: 0.88em;
+            color: #555;
+        }
+        .wigos-source-note a {
+            color: #0e7490;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .wigos-source-note a:hover { text-decoration: underline; }
+        .wigos-forms-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+        }
+        .wigos-form-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 16px;
+        }
+        .wigos-form-box h3 {
+            margin: 0 0 8px 0;
+            color: #2c3e50;
+            font-size: 1.02em;
+        }
+        .wigos-hint {
+            margin: 0 0 12px 0;
+            color: #64748b;
+            font-size: 0.85em;
+            line-height: 1.4;
+        }
+        .wigos-input-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
+        .wigos-input, .wigos-select {
+            padding: 9px 11px;
+            font-size: 0.95em;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            background: #fff;
+            box-sizing: border-box;
+        }
+        .wigos-input {
+            flex: 1 1 190px;
+            min-width: 0;
+        }
+        .wigos-select {
+            flex: 1 1 180px;
+            min-width: 0;
+        }
+        .wigos-pagesize {
+            padding: 9px 8px;
+            font-size: 0.9em;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            background: #fff;
+        }
+        .wigos-search-btn {
+            background-color: #0e7490;
+            padding: 9px 16px;
+            font-size: 0.95em;
+            font-weight: 600;
+            border-radius: 5px;
+        }
+        .wigos-search-btn:hover { background-color: #0b5d74; }
+        .wigos-search-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+        .wigos-status {
+            margin-top: 14px;
+            padding: 12px 14px;
+            border-radius: 6px;
+            font-size: 0.9em;
+            line-height: 1.5;
+            display: none;
+        }
+        .wigos-status.visible { display: block; }
+        .wigos-status.info {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1e40af;
+        }
+        .wigos-status.success {
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            color: #166534;
+        }
+        .wigos-status.error {
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+        }
+        .wigos-status a {
+            color: inherit;
+            font-weight: 600;
+            word-break: break-all;
+        }
+        .wigos-status code {
+            background: rgba(0, 0, 0, 0.06);
+            padding: 1px 5px;
+            border-radius: 4px;
+            font-family: Consolas, 'Courier New', monospace;
+        }
+        .wigos-results-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+        .wigos-results-header h3 {
+            margin: 0;
+            color: #2c3e50;
+            font-size: 1.15em;
+        }
+        .wigos-results-tools {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+        .wigos-filter-input {
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            font-size: 0.9em;
+            width: 220px;
+        }
+        .wigos-pagination {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+            color: #475569;
+        }
+        .wigos-table-wrap {
+            overflow-x: auto;
+        }
+        .wigos-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 760px;
+        }
+        .wigos-table th, .wigos-table td {
+            border-bottom: 1px solid #edf0f3;
+            padding: 9px 10px;
+            text-align: left;
+            vertical-align: middle;
+            font-size: 0.9em;
+        }
+        .wigos-table th {
+            background: #f8fafc;
+            color: #475569;
+            font-size: 0.82em;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+        }
+        .wigos-table tr:hover td { background-color: #fafcff; }
+        .wigos-table .wigos-id-cell {
+            font-family: Consolas, 'Courier New', monospace;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .wigos-map-link {
+            color: #0e7490;
+            text-decoration: none;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .wigos-map-link:hover { text-decoration: underline; }
+        .wigos-station-link {
+            color: #1e293b;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .wigos-station-link:hover {
+            color: #0e7490;
+            text-decoration: underline;
+        }
+        .wigos-empty-msg {
+            color: #64748b;
+            font-size: 0.95em;
+            padding: 20px 0;
+            text-align: center;
+        }
+        .wigos-pk-result {
+            margin-top: 14px;
+            padding: 14px 16px;
+            background: #f0f9ff;
+            border: 1px solid #bae6fd;
+            border-radius: 6px;
+            display: none;
+        }
+        .wigos-pk-result.visible { display: block; }
+        .wigos-pk-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 20px;
+            align-items: center;
+            font-size: 0.92em;
+            color: #1e293b;
+        }
+        .wigos-pk-label {
+            font-weight: 700;
+            color: #0e7490;
+            margin-right: 4px;
+        }
+        .btn-pk-mini {
+            background-color: #e0f2fe;
+            color: #0369a1;
+            font-weight: 600;
+            padding: 3px 8px;
+            font-size: 0.8em;
+            border-radius: 4px;
+            margin-left: 6px;
+        }
+        .btn-pk-mini:hover { background-color: #bae6fd; }
         @media (max-width: 640px) {
             .search-input { width: 100%; box-sizing: border-box; }
             .detail-field-name { width: 130px; }
             .adv-col-select { min-width: 0; flex: 1 1 160px; }
             .adv-summary { margin-left: 0; width: 100%; }
+            .wigos-filter-input { width: 100%; }
         }
     </style>
 </head>
@@ -684,6 +1157,7 @@ def generate_html(stations, output_file="站点大全.html"):
                     <option value="desc">Descending</option>
                 </select>
                 <a href="#advanced-sort" class="btn btn-advanced-sort">Advanced Sort</a>
+                <a href="#wigos-search" class="btn btn-wigos-search">WIGOS Search</a>
             </div>
                    
             <div id="timeDisplay" style="color: #666; font-size: 0.9em;"></div>
@@ -809,6 +1283,96 @@ def generate_html(stations, output_file="站点大全.html"):
                 </thead>
                 <tbody id="advancedSortBody"></tbody>
             </table>
+        </div>
+    </div>
+
+    <div id="wigosSearchView" class="wigos-container">
+        <div class="detail-topbar">
+            <button type="button" class="btn back-btn" onclick="goBackToList()">&larr; Back to Station List</button>
+            <span id="wigosTopMeta" class="detail-top-meta">Data source: WMO OSCAR/Surface API</span>
+        </div>
+
+        <div class="wigos-panel">
+            <div class="wigos-panel-header">
+                <h2>WIGOS Search</h2>
+                <span class="wigos-source-note">
+                    Source:
+                    <a href="https://oscar.wmo.int/surface/" target="_blank" rel="noopener">WMO OSCAR/Surface API</a>
+                    (<code>oscar.wmo.int/surface/rest/api/search/station</code>)
+                </span>
+            </div>
+
+            <div class="wigos-forms-grid">
+                <div class="wigos-form-box">
+                    <h3>1. Search by WIGOS Number</h3>
+                    <p class="wigos-hint">Enter a full WIGOS ID (e.g. <code>0-20000-0-44203</code>) or a 5-digit WMO index (e.g. <code>44203</code>, auto-expanded to <code>0-20000-0-44203</code>).</p>
+                    <div class="wigos-input-row">
+                        <input type="text" id="wigosIdInput" class="wigos-input" placeholder="e.g. 0-20000-0-44203 or 44203">
+                        <button type="button" id="wigosIdSearchBtn" class="btn wigos-search-btn" onclick="searchWigosById()">Search</button>
+                    </div>
+                </div>
+
+                <div class="wigos-form-box">
+                    <h3>2. Search by Country</h3>
+                    <p class="wigos-hint">Select a country name to query WMO OSCAR/Surface using its WMO 306 / ISO alpha-3 territory code (e.g. Mongolia &rarr; <code>MNG</code>).</p>
+                    <div class="wigos-input-row">
+                        <select id="wigosCountrySelect" class="wigos-select" aria-label="Select country"></select>
+                        <select id="wigosPageSize" class="wigos-pagesize" aria-label="Results per page">
+                            <option value="50">50 / page</option>
+                            <option value="100">100 / page</option>
+                            <option value="200" selected>200 / page</option>
+                            <option value="500">500 / page</option>
+                            <option value="1000">1000 / page</option>
+                        </select>
+                        <button type="button" id="wigosCountrySearchBtn" class="btn wigos-search-btn" onclick="searchWigosByCountry(1)">Search</button>
+                    </div>
+                </div>
+
+                <div class="wigos-form-box">
+                    <h3>3. Precise Lookup (pogodaiklimat.ru)</h3>
+                    <p class="wigos-hint">Single-station only (no bulk search). Enter one 5-digit WMO ID (e.g. <code>31478</code>) or <code>0-20000-0-31478</code> for arc-second coordinates.</p>
+                    <div class="wigos-input-row">
+                        <input type="text" id="pkIdInput" class="wigos-input" placeholder="e.g. 31478 or 0-20000-0-31478">
+                        <button type="button" id="pkLookupBtn" class="btn wigos-search-btn" onclick="lookupPogodaiklimat()">Lookup</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="wigosStatus" class="wigos-status" role="status"></div>
+            <div id="wigosPkResult" class="wigos-pk-result"></div>
+        </div>
+
+        <div class="wigos-results-card" id="wigosResultsCard" style="display: none;">
+            <div class="wigos-results-header">
+                <h3 id="wigosResultsTitle">Results</h3>
+                <div class="wigos-results-tools">
+                    <input type="text" id="wigosResultFilter" class="wigos-filter-input" placeholder="Filter loaded results..." oninput="filterWigosResults()">
+                    <div class="wigos-pagination" id="wigosPagination" style="display: none;">
+                        <button type="button" class="btn btn-subtle" id="wigosPrevBtn" onclick="changeWigosPage(-1)">&larr; Prev</button>
+                        <span id="wigosPageInfo">Page 1 of 1</span>
+                        <button type="button" class="btn btn-subtle" id="wigosNextBtn" onclick="changeWigosPage(1)">Next &rarr;</button>
+                    </div>
+                </div>
+            </div>
+            <div class="wigos-table-wrap">
+                <table class="wigos-table">
+                    <thead>
+                        <tr>
+                            <th>WIGOS ID</th>
+                            <th>Station Name</th>
+                            <th>Territory</th>
+                            <th>Latitude</th>
+                            <th>Longitude</th>
+                            <th>Elevation (m)</th>
+                            <th>Status</th>
+                            <th>Type</th>
+                            <th>Map</th>
+                        </tr>
+                    </thead>
+                    <tbody id="wigosResultsBody"></tbody>
+                </table>
+            </div>
+            <div id="wigosEmptyMsg" class="wigos-empty-msg" style="display: none;"></div>
         </div>
     </div>
 
@@ -1419,21 +1983,553 @@ def generate_html(stations, output_file="站点大全.html"):
             document.title = 'Advanced Sort | 站点助手';
         }}
 
+        // --- 6. WIGOS Search Page (WMO OSCAR/Surface API) ---
+        const OSCAR_API_URL = 'https://oscar.wmo.int/surface/rest/api/search/station';
+        const LOCAL_WIGOS_PROXY_URL = 'http://127.0.0.1:8765/api/oscar/search/station';
+        const WIGOS_COUNTRIES = {wigos_countries_json};
+
+        let wigosSearchInitialized = false;
+        let wigosCurrentResults = [];
+        let wigosCurrentQuery = null;
+        let wigosCurrentPage = 1;
+        let wigosTotalPages = 1;
+        let wigosTotalCount = 0;
+
+        function isWigosSearchRoute() {{
+            if (window.location.hash === '#wigos-search') return true;
+            return new URLSearchParams(window.location.search).get('view') === 'wigos-search';
+        }}
+
+        function initWigosSearchPage() {{
+            if (wigosSearchInitialized) return;
+            wigosSearchInitialized = true;
+
+            const select = document.getElementById('wigosCountrySelect');
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = '-- Select country --';
+            select.appendChild(placeholder);
+
+            WIGOS_COUNTRIES.forEach(item => {{
+                const opt = document.createElement('option');
+                opt.value = item.code;
+                opt.textContent = `${{item.name}} (${{item.code}})`;
+                select.appendChild(opt);
+            }});
+
+            document.getElementById('wigosIdInput').addEventListener('keydown', function(e) {{
+                if (e.key === 'Enter') searchWigosById();
+            }});
+            document.getElementById('pkIdInput').addEventListener('keydown', function(e) {{
+                if (e.key === 'Enter') lookupPogodaiklimat();
+            }});
+        }}
+
+        function renderWigosSearchPage() {{
+            initWigosSearchPage();
+            document.title = 'WIGOS Search | 站点助手';
+        }}
+
+        function setWigosButtonsDisabled(disabled) {{
+            document.getElementById('wigosIdSearchBtn').disabled = disabled;
+            document.getElementById('wigosCountrySearchBtn').disabled = disabled;
+            document.getElementById('pkLookupBtn').disabled = disabled;
+            document.getElementById('wigosPrevBtn').disabled = disabled || wigosCurrentPage <= 1;
+            document.getElementById('wigosNextBtn').disabled = disabled || wigosCurrentPage >= wigosTotalPages;
+        }}
+
+        function extractWmo5Digit(raw) {{
+            const cleaned = String(raw || '').trim();
+            if (/^\\d{{5}}$/.test(cleaned)) return cleaned;
+            const m = cleaned.match(/^0-20000-0-(\\d{{5}})$/);
+            return m ? m[1] : '';
+        }}
+
+        function buildPogodaiklimatUrl(stationId) {{
+            const officialUrl = `https://www.pogodaiklimat.ru/station/${{stationId}}.htm`;
+            const proxyUrl = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+                ? `/api/pogodaiklimat/station?id=${{encodeURIComponent(stationId)}}`
+                : `http://127.0.0.1:8765/api/pogodaiklimat/station?id=${{encodeURIComponent(stationId)}}`;
+            return {{ officialUrl, proxyUrl }};
+        }}
+
+        function makeCopySpan(val) {{
+            const s = document.createElement('span');
+            s.className = 'copyable';
+            s.setAttribute('data-value', val);
+            s.textContent = val;
+            s.addEventListener('click', () => copyText(s));
+            return s;
+        }}
+
+        async function lookupPogodaiklimat(explicitId) {{
+            const inputEl = document.getElementById('pkIdInput');
+            const raw = explicitId !== undefined ? explicitId : inputEl.value;
+            const stationId = extractWmo5Digit(raw);
+            const resultBox = document.getElementById('wigosPkResult');
+
+            if (!stationId) {{
+                resultBox.className = 'wigos-pk-result';
+                resultBox.innerHTML = '';
+                showWigosStatus('error', box => {{
+                    box.textContent = 'Please enter a single 5-digit WMO ID (e.g. 31478) or 0-20000-0-31478 for pogodaiklimat.ru lookup.';
+                }});
+                return;
+            }}
+
+            inputEl.value = stationId;
+            const {{ officialUrl, proxyUrl }} = buildPogodaiklimatUrl(stationId);
+            setWigosButtonsDisabled(true);
+            showWigosStatus('info', box => {{
+                box.textContent = `Looking up single station ${{stationId}} on pogodaiklimat.ru...`;
+            }});
+
+            try {{
+                const resp = await fetch(proxyUrl, {{ headers: {{ 'Accept': 'application/json' }} }});
+                const data = await resp.json();
+                if (!resp.ok) {{
+                    throw new Error(data.error || `HTTP ${{resp.status}}`);
+                }}
+
+                showWigosStatus('success', box => {{
+                    box.appendChild(document.createTextNode(`Parsed single station ${{data.stationId}} from `));
+                    const a = document.createElement('a');
+                    a.href = data.sourceUrl || officialUrl;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.textContent = data.sourceUrl || officialUrl;
+                    box.appendChild(a);
+                }});
+
+                resultBox.className = 'wigos-pk-result visible';
+                resultBox.innerHTML = '';
+                const grid = document.createElement('div');
+                grid.className = 'wigos-pk-grid';
+
+                const addField = (label, node) => {{
+                    const wrap = document.createElement('span');
+                    const lbl = document.createElement('span');
+                    lbl.className = 'wigos-pk-label';
+                    lbl.textContent = `${{label}}:`;
+                    wrap.appendChild(lbl);
+                    wrap.appendChild(node);
+                    grid.appendChild(wrap);
+                }};
+
+                addField('WMO ID', makeCopySpan(data.stationId));
+
+                const nameLink = document.createElement('a');
+                nameLink.className = 'wigos-station-link';
+                nameLink.href = data.sourceUrl || officialUrl;
+                nameLink.target = '_blank';
+                nameLink.rel = 'noopener';
+                nameLink.textContent = data.name || '-';
+                addField('Name', nameLink);
+
+                if (data.location) {{
+                    addField('Location', document.createTextNode(data.location));
+                }}
+
+                const latStr = String(data.latitude);
+                const lonStr = String(data.longitude);
+                addField('Lat', makeCopySpan(latStr));
+                addField('Lon', makeCopySpan(lonStr));
+
+                const coordsWrap = makeCopySpan(`${{latStr}}\t${{lonStr}}`);
+                coordsWrap.style.whiteSpace = 'pre';
+                addField('Coords', coordsWrap);
+
+                if (data.elevation !== null && data.elevation !== undefined) {{
+                    addField('Elev', document.createTextNode(`${{data.elevation}} m`));
+                }}
+                if (data.address) {{
+                    addField('Address', document.createTextNode(data.address));
+                }}
+                if (data.dateStarted) {{
+                    addField('Started', document.createTextNode(data.dateStarted));
+                }}
+                if (data.dateEnded) {{
+                    addField('Ended', document.createTextNode(data.dateEnded));
+                }}
+                if (data.latitudeRaw && data.longitudeRaw) {{
+                    addField('DMS', document.createTextNode(`${{data.latitudeRaw}} / ${{data.longitudeRaw}}`));
+                }}
+
+                const mapLink = document.createElement('a');
+                mapLink.className = 'wigos-map-link';
+                mapLink.href = `https://www.google.com/maps?q=${{encodeURIComponent(latStr + ',' + lonStr)}}`;
+                mapLink.target = '_blank';
+                mapLink.rel = 'noopener';
+                mapLink.textContent = 'Google Maps';
+                grid.appendChild(mapLink);
+
+                resultBox.appendChild(grid);
+            }} catch (err) {{
+                resultBox.className = 'wigos-pk-result';
+                resultBox.innerHTML = '';
+                showWigosStatus('error', box => {{
+                    const msg = document.createElement('div');
+                    msg.textContent = `Could not parse pogodaiklimat.ru for station ${{stationId}} (${{err.message || 'Failed to fetch'}}).`;
+                    box.appendChild(msg);
+
+                    const hint = document.createElement('div');
+                    hint.style.marginTop = '6px';
+                    hint.appendChild(document.createTextNode('Make sure '));
+                    const code = document.createElement('code');
+                    code.textContent = 'Run WIGOS Search Server.bat';
+                    hint.appendChild(code);
+                    hint.appendChild(document.createTextNode(' is running, or open the page directly: '));
+                    const a = document.createElement('a');
+                    a.href = officialUrl;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.textContent = officialUrl;
+                    hint.appendChild(a);
+                    box.appendChild(hint);
+                }});
+            }} finally {{
+                setWigosButtonsDisabled(false);
+            }}
+        }}
+
+        function showWigosStatus(type, buildFn) {{
+            const box = document.getElementById('wigosStatus');
+            box.className = `wigos-status visible ${{type}}`;
+            box.innerHTML = '';
+            buildFn(box);
+        }}
+
+        function normalizeWigosInput(raw) {{
+            const cleaned = raw.trim();
+            if (!cleaned) return '';
+            if (/^\\d{{5}}$/.test(cleaned)) {{
+                return `0-20000-0-${{cleaned}}`;
+            }}
+            return cleaned;
+        }}
+
+        function buildOscarUrls(paramsObj) {{
+            const qs = new URLSearchParams(paramsObj).toString();
+            const officialUrl = `${{OSCAR_API_URL}}?${{qs}}`;
+            const candidates = [];
+            if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {{
+                candidates.push(`/api/oscar/search/station?${{qs}}`);
+            }} else {{
+                candidates.push(`${{LOCAL_WIGOS_PROXY_URL}}?${{qs}}`);
+            }}
+            candidates.push(officialUrl);
+            return {{ officialUrl, candidates }};
+        }}
+
+        async function fetchOscarStations(paramsObj) {{
+            const {{ officialUrl, candidates }} = buildOscarUrls(paramsObj);
+            let lastError = null;
+            for (const url of candidates) {{
+                try {{
+                    const resp = await fetch(url, {{ headers: {{ 'Accept': 'application/json' }} }});
+                    if (!resp.ok) {{
+                        const errText = await resp.text();
+                        throw new Error(`HTTP ${{resp.status}}: ${{errText.slice(0, 200)}}`);
+                    }}
+                    const data = await resp.json();
+                    return {{ data, officialUrl, viaProxy: url !== officialUrl }};
+                }} catch (err) {{
+                    lastError = err;
+                }}
+            }}
+            const finalErr = new Error(lastError ? lastError.message : 'Request failed');
+            finalErr.officialUrl = officialUrl;
+            throw finalErr;
+        }}
+
+        function showWigosError(err, officialUrl) {{
+            showWigosStatus('error', box => {{
+                const msg = document.createElement('div');
+                msg.textContent = `Could not load results directly in the browser (${{err.message || 'Failed to fetch'}}).`;
+                box.appendChild(msg);
+
+                const hint = document.createElement('div');
+                hint.style.marginTop = '6px';
+                hint.appendChild(document.createTextNode('The WMO OSCAR/Surface API does not send browser CORS headers for direct local file requests. For live in-page search, run '));
+                const code = document.createElement('code');
+                code.textContent = 'Run WIGOS Search Server.bat';
+                hint.appendChild(code);
+                hint.appendChild(document.createTextNode(' and try again.'));
+                box.appendChild(hint);
+
+                if (officialUrl) {{
+                    const linkLine = document.createElement('div');
+                    linkLine.style.marginTop = '6px';
+                    linkLine.appendChild(document.createTextNode('Official API URL: '));
+                    const a = document.createElement('a');
+                    a.href = officialUrl;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.textContent = officialUrl;
+                    linkLine.appendChild(a);
+                    box.appendChild(linkLine);
+                }}
+            }});
+        }}
+
+        async function executeWigosQuery(paramsObj, labelText) {{
+            const {{ officialUrl }} = buildOscarUrls(paramsObj);
+            setWigosButtonsDisabled(true);
+            showWigosStatus('info', box => {{
+                box.textContent = `Querying WMO OSCAR/Surface API for ${{labelText}}...`;
+            }});
+
+            try {{
+                const {{ data, viaProxy }} = await fetchOscarStations(paramsObj);
+                const list = Array.isArray(data) ? data : (data.stationSearchResults || []);
+                wigosCurrentResults = list;
+                wigosTotalCount = Array.isArray(data) ? list.length : (data.totalCount ?? list.length);
+                wigosTotalPages = Array.isArray(data) ? 1 : Math.max(1, data.pageCount || 1);
+                wigosCurrentPage = Array.isArray(data) ? 1 : (data.pageNumber || 1);
+
+                document.getElementById('wigosResultFilter').value = '';
+                document.getElementById('wigosResultsCard').style.display = 'block';
+                document.getElementById('wigosTopMeta').textContent = `Last query: ${{labelText}} · ${{wigosTotalCount}} station(s)`;
+
+                showWigosStatus('success', box => {{
+                    const summary = document.createElement('div');
+                    summary.textContent = `Loaded ${{list.length}} of ${{wigosTotalCount}} matching station(s) for ${{labelText}}${{viaProxy ? ' (via local proxy)' : ''}}.`;
+                    box.appendChild(summary);
+
+                    const srcLine = document.createElement('div');
+                    srcLine.style.marginTop = '4px';
+                    srcLine.appendChild(document.createTextNode('API URL: '));
+                    const a = document.createElement('a');
+                    a.href = officialUrl;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.textContent = officialUrl;
+                    srcLine.appendChild(a);
+                    box.appendChild(srcLine);
+                }});
+
+                renderWigosResults(list);
+                updateWigosPagination();
+            }} catch (err) {{
+                showWigosError(err, err.officialUrl || officialUrl);
+            }} finally {{
+                setWigosButtonsDisabled(false);
+            }}
+        }}
+
+        function searchWigosById() {{
+            const raw = document.getElementById('wigosIdInput').value;
+            const wigosId = normalizeWigosInput(raw);
+            if (!wigosId) {{
+                showWigosStatus('error', box => {{
+                    box.textContent = 'Please enter a WIGOS ID or a 5-digit WMO station number.';
+                }});
+                return;
+            }}
+            document.getElementById('wigosIdInput').value = wigosId;
+            wigosCurrentQuery = {{ type: 'wigosId', value: wigosId }};
+            executeWigosQuery({{ wigosId }}, `WIGOS ID ${{wigosId}}`);
+        }}
+
+        function searchWigosByCountry(pageNumber) {{
+            const select = document.getElementById('wigosCountrySelect');
+            const code = select.value;
+            if (!code) {{
+                showWigosStatus('error', box => {{
+                    box.textContent = 'Please select a country from the dropdown list.';
+                }});
+                return;
+            }}
+            const items = Math.max(2, Number(document.getElementById('wigosPageSize').value) || 200);
+            const page = Math.max(1, pageNumber || 1);
+            const selectedText = select.options[select.selectedIndex].textContent;
+            wigosCurrentQuery = {{ type: 'country', code, label: selectedText, items }};
+            executeWigosQuery({{ territoryName: code, page: String(page), items: String(items) }}, selectedText);
+        }}
+
+        function changeWigosPage(delta) {{
+            if (!wigosCurrentQuery || wigosCurrentQuery.type !== 'country') return;
+            const nextPage = wigosCurrentPage + delta;
+            if (nextPage < 1 || nextPage > wigosTotalPages) return;
+            searchWigosByCountry(nextPage);
+        }}
+
+        function updateWigosPagination() {{
+            const pag = document.getElementById('wigosPagination');
+            if (wigosCurrentQuery && wigosCurrentQuery.type === 'country' && wigosTotalPages > 1) {{
+                pag.style.display = 'flex';
+                document.getElementById('wigosPageInfo').textContent = `Page ${{wigosCurrentPage}} of ${{wigosTotalPages}}`;
+                document.getElementById('wigosPrevBtn').disabled = wigosCurrentPage <= 1;
+                document.getElementById('wigosNextBtn').disabled = wigosCurrentPage >= wigosTotalPages;
+            }} else {{
+                pag.style.display = 'none';
+            }}
+        }}
+
+        function filterWigosResults() {{
+            const q = document.getElementById('wigosResultFilter').value.trim().toLowerCase();
+            if (!q) {{
+                renderWigosResults(wigosCurrentResults);
+                return;
+            }}
+            const filtered = wigosCurrentResults.filter(s => {{
+                const hay = [
+                    s.wigosId || '',
+                    s.name || '',
+                    s.territory || '',
+                    s.declaredStatus || '',
+                    s.stationTypeName || ''
+                ].join(' ').toLowerCase();
+                return hay.includes(q);
+            }});
+            renderWigosResults(filtered);
+        }}
+
+        function renderWigosResults(rows) {{
+            const tbody = document.getElementById('wigosResultsBody');
+            const emptyMsg = document.getElementById('wigosEmptyMsg');
+            const title = document.getElementById('wigosResultsTitle');
+            tbody.innerHTML = '';
+
+            title.textContent = `Results (${{rows.length}} shown of ${{wigosTotalCount}} total)`;
+
+            if (!rows.length) {{
+                emptyMsg.style.display = 'block';
+                emptyMsg.textContent = wigosCurrentResults.length
+                    ? 'No loaded stations match your filter.'
+                    : 'No stations returned by WMO OSCAR/Surface API for this query.';
+                return;
+            }}
+            emptyMsg.style.display = 'none';
+
+            const fragment = document.createDocumentFragment();
+            rows.forEach(station => {{
+                const tr = document.createElement('tr');
+                const wigosId = station.wigosId || (station.wigosStationIdentifiers && station.wigosStationIdentifiers[0] && station.wigosStationIdentifiers[0].wigosStationIdentifier) || '';
+                const lat = station.latitude !== undefined && station.latitude !== null ? String(station.latitude) : '';
+                const lon = station.longitude !== undefined && station.longitude !== null ? String(station.longitude) : '';
+                const elev = station.elevation !== undefined && station.elevation !== null ? String(station.elevation) : '';
+
+                const tdWigos = document.createElement('td');
+                tdWigos.className = 'wigos-id-cell';
+                if (wigosId) {{
+                    const copySpan = document.createElement('span');
+                    copySpan.className = 'copyable';
+                    copySpan.setAttribute('data-value', wigosId);
+                    copySpan.textContent = wigosId;
+                    copySpan.addEventListener('click', () => copyText(copySpan));
+                    tdWigos.appendChild(copySpan);
+                }} else {{
+                    tdWigos.textContent = '-';
+                }}
+
+                const tdName = document.createElement('td');
+                if (wigosId) {{
+                    const nameLink = document.createElement('a');
+                    nameLink.className = 'wigos-station-link';
+                    nameLink.href = `https://oscar.wmo.int/surface/#/search/station/stationReportDetails/${{encodeURIComponent(wigosId)}}`;
+                    nameLink.target = '_blank';
+                    nameLink.rel = 'noopener';
+                    nameLink.textContent = station.name || '-';
+                    tdName.appendChild(nameLink);
+                }} else {{
+                    tdName.textContent = station.name || '-';
+                }}
+
+                const tdTerritory = document.createElement('td');
+                tdTerritory.textContent = station.territory || '-';
+
+                const tdLat = document.createElement('td');
+                if (lat) {{
+                    const s = document.createElement('span');
+                    s.className = 'copyable';
+                    s.setAttribute('data-value', lat);
+                    s.textContent = lat;
+                    s.addEventListener('click', () => copyText(s));
+                    tdLat.appendChild(s);
+                }} else {{
+                    tdLat.textContent = '-';
+                }}
+
+                const tdLon = document.createElement('td');
+                if (lon) {{
+                    const s = document.createElement('span');
+                    s.className = 'copyable';
+                    s.setAttribute('data-value', lon);
+                    s.textContent = lon;
+                    s.addEventListener('click', () => copyText(s));
+                    tdLon.appendChild(s);
+                }} else {{
+                    tdLon.textContent = '-';
+                }}
+
+                const tdElev = document.createElement('td');
+                tdElev.textContent = elev || '-';
+
+                const tdStatus = document.createElement('td');
+                tdStatus.textContent = station.declaredStatus || '-';
+
+                const tdType = document.createElement('td');
+                tdType.textContent = station.stationTypeName || '-';
+
+                const tdMap = document.createElement('td');
+                if (lat && lon) {{
+                    const mapLink = document.createElement('a');
+                    mapLink.className = 'wigos-map-link';
+                    mapLink.href = `https://www.google.com/maps?q=${{encodeURIComponent(lat + ',' + lon)}}`;
+                    mapLink.target = '_blank';
+                    mapLink.rel = 'noopener';
+                    mapLink.textContent = 'Google Maps';
+                    tdMap.appendChild(mapLink);
+                }} else {{
+                    tdMap.textContent = '-';
+                }}
+                const wmo5 = extractWmo5Digit(wigosId);
+                if (wmo5) {{
+                    const pkBtn = document.createElement('button');
+                    pkBtn.type = 'button';
+                    pkBtn.className = 'btn btn-pk-mini';
+                    pkBtn.title = `Single-station precise lookup on pogodaiklimat.ru for ${{wmo5}}`;
+                    pkBtn.textContent = 'PK';
+                    pkBtn.addEventListener('click', () => lookupPogodaiklimat(wmo5));
+                    tdMap.appendChild(pkBtn);
+                }}
+
+                tr.appendChild(tdWigos);
+                tr.appendChild(tdName);
+                tr.appendChild(tdTerritory);
+                tr.appendChild(tdLat);
+                tr.appendChild(tdLon);
+                tr.appendChild(tdElev);
+                tr.appendChild(tdStatus);
+                tr.appendChild(tdType);
+                tr.appendChild(tdMap);
+                fragment.appendChild(tr);
+            }});
+
+            tbody.appendChild(fragment);
+        }}
+
         function renderRoute() {{
             const stationId = getActiveStationId();
             if (stationId !== null && stationId !== '') {{
-                document.documentElement.classList.remove('advanced-sort-mode');
+                document.documentElement.classList.remove('advanced-sort-mode', 'wigos-search-mode');
                 document.documentElement.classList.add('detail-mode');
                 renderDetailPage(stationId);
                 window.scrollTo(0, 0);
             }} else if (isAdvancedSortRoute()) {{
-                document.documentElement.classList.remove('detail-mode');
+                document.documentElement.classList.remove('detail-mode', 'wigos-search-mode');
                 document.documentElement.classList.add('advanced-sort-mode');
                 renderAdvancedSortPage();
                 window.scrollTo(0, 0);
+            }} else if (isWigosSearchRoute()) {{
+                document.documentElement.classList.remove('detail-mode', 'advanced-sort-mode');
+                document.documentElement.classList.add('wigos-search-mode');
+                renderWigosSearchPage();
+                window.scrollTo(0, 0);
             }} else {{
                 enteredFromList = false;
-                document.documentElement.classList.remove('detail-mode', 'advanced-sort-mode');
+                document.documentElement.classList.remove('detail-mode', 'advanced-sort-mode', 'wigos-search-mode');
                 document.title = '站点助手';
                 const targetScrollY = savedListScrollY;
                 window.scrollTo(0, targetScrollY);
@@ -1442,13 +2538,17 @@ def generate_html(stations, output_file="站点大全.html"):
         }}
 
         function goBackToList() {{
-            if (enteredFromList && (window.location.hash.startsWith('#station=') || window.location.hash === '#advanced-sort')) {{
+            if (enteredFromList && (
+                window.location.hash.startsWith('#station=') ||
+                window.location.hash === '#advanced-sort' ||
+                window.location.hash === '#wigos-search'
+            )) {{
                 enteredFromList = false;
                 window.history.back();
                 return;
             }}
             const params = new URLSearchParams(window.location.search);
-            if (params.has('station') || params.get('view') === 'advanced-sort') {{
+            if (params.has('station') || params.get('view') === 'advanced-sort' || params.get('view') === 'wigos-search') {{
                 window.location.href = window.location.pathname;
                 return;
             }}
@@ -1456,7 +2556,7 @@ def generate_html(stations, output_file="站点大全.html"):
         }}
 
         document.getElementById('listView').addEventListener('click', function(e) {{
-            const navBtn = e.target.closest('.btn-details, .btn-advanced-sort');
+            const navBtn = e.target.closest('.btn-details, .btn-advanced-sort, .btn-wigos-search');
             if (navBtn) {{
                 savedListScrollY = window.scrollY || window.pageYOffset || 0;
                 enteredFromList = true;
