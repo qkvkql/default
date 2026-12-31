@@ -289,6 +289,13 @@ public partial class MainWindow : Window
             },
             new()
             {
+                Name = "WIGOS Search Server",
+                FolderPath = @"D:\文档\Python\气象站效率工具",
+                Command = "python wigos_server.py",
+                Port = 1005
+            },
+            new()
+            {
                 Name = "Temp Records to Google Sheets",
                 FolderPath = @"D:\文档\Python\Update Daily Temperature Records to Google Spreadsheets",
                 Command = @".venv\Scripts\python.exe app.py",
