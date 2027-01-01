@@ -807,7 +807,7 @@
       <div id="direct-retrieve-section">
         <div id="direct-retrieve-row">
           <button id="direct-retrieve-btn" type="button" title="获取当前站点数据，均温仅从页内获取">Directly Retrieve</button>
-          <button id="retrieve-all-dates-btn" type="button" title="获取当前站点所有日期的 min/max/avg（仅页内数据视图），直接复制到剪贴板">Retrieve All Dates</button>
+          <button id="retrieve-all-dates-btn" type="button" title="获取当前站点所有日期的 降水/min/max/avg（仅页内数据视图），直接复制到剪贴板">Retrieve All Dates</button>
         </div>
         <div id="direct-result" hidden>
           <pre id="direct-result-text" aria-live="polite"></pre>
@@ -1508,35 +1508,56 @@
 
   function resolveTemperatureColumns(seriesNames = []) {
     const names = seriesNames.map(name => String(name || '').replace(/\s/g, '').replace(/[（(].*$/, ''));
+    const precipIndex = names.findIndex(name => /^(日)?(降水量|降水|降雨量|降雨)$/.test(name));
     const avgIndex = names.findIndex(name => /^(日)?(平均气温|平均温度|均温)$/.test(name));
     const maxIndex = names.findIndex(name => /^(日)?(最高气温|最高温度|最高温)$/.test(name));
     const minIndex = names.findIndex(name => /^(日)?(最低气温|最低温度|最低温)$/.test(name));
     if (avgIndex >= 0 || maxIndex >= 0 || minIndex >= 0) {
       const resolved = {
+        precipCol: precipIndex >= 0 ? precipIndex + 1 : -1,
         avgCol: avgIndex >= 0 ? avgIndex + 1 : -1,
         maxCol: maxIndex >= 0 ? maxIndex + 1 : -1,
         minCol: minIndex >= 0 ? minIndex + 1 : -1
       };
-      console.log('[Tyarchive] Resolved temperature columns by name:', resolved, 'from:', seriesNames);
+      console.log('[Tyarchive] Resolved data columns by name:', resolved, 'from:', seriesNames);
       return resolved;
     }
     // Fall back to legacy fixed order if headers are absent or don't match known names.
-    console.warn('[Tyarchive] Falling back to legacy temperature columns (4/5/6); seriesNames:', seriesNames);
-    return { avgCol: 4, maxCol: 5, minCol: 6 };
+    console.warn('[Tyarchive] Falling back to legacy data columns (precip=1, avg=4, max=5, min=6); seriesNames:', seriesNames);
+    return { precipCol: 1, avgCol: 4, maxCol: 5, minCol: 6 };
   }
 
   function parseTemperatureRows(rawText, seriesNames = []) {
-    const { avgCol, maxCol, minCol } = resolveTemperatureColumns(seriesNames);
+    const { precipCol, avgCol, maxCol, minCol } = resolveTemperatureColumns(seriesNames);
     const cell = (row, col) => (col >= 0 && col < row.length ? cleanTemperatureCell(row[col]) : '');
     return String(rawText || '').split('\n')
       .map(line => line.trim().split('\t'))
       .filter(row => row.length >= 2 && row[0].trim() !== '')
       .map(row => ({
         date: row[0].trim(),
+        precip: cell(row, precipCol),
         avg: cell(row, avgCol),
         max: cell(row, maxCol),
         min: cell(row, minCol)
       }));
+  }
+
+  function formatPrecipitation(value) {
+    const text = String(value ?? '').trim();
+    if (!text) return '';
+    // Exact decimal half-up rounding to 1 decimal place (avoids JS float bugs like 1.55 -> 1.5).
+    const match = text.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
+    if (!match) return text;
+    const sign = match[1] === '-' ? '-' : '';
+    const intPart = match[2];
+    const fracPart = match[3] || '';
+    let tenths = BigInt(intPart + (fracPart[0] || '0'));
+    if (fracPart.length >= 2 && fracPart[1] >= '5') {
+      tenths += 1n;
+    }
+    if (tenths === 0n) return '0.0';
+    const digits = tenths.toString().padStart(2, '0');
+    return `${sign}${digits.slice(0, -1)}.${digits.slice(-1)}`;
   }
 
   function findTemperatureRow(rawText, targetMMDD, seriesNames = []) {
@@ -1762,9 +1783,9 @@
         return;
       }
       const rows = parseTemperatureRows(chart.data, chart.seriesNames || [])
-        .filter(row => isTemperature(row.min) || isTemperature(row.max) || isTemperature(row.avg));
+        .filter(row => isTemperature(row.precip) || isTemperature(row.min) || isTemperature(row.max) || isTemperature(row.avg));
       if (!rows.length) {
-        showToast('数据视图中未找到可用的气温数据');
+        showToast('数据视图中未找到可用的气象数据');
         return;
       }
       const current = getSelectedPageStation();
@@ -1774,7 +1795,7 @@
       }
       // Always use the page-internal avg, unaffected by the panel's avg toggles.
       const tsv = rows
-        .map(row => [station.id, row.date, row.min, row.max, row.avg].join('\t'))
+        .map(row => [station.id, row.date, formatPrecipitation(row.precip), row.min, row.max, row.avg].join('\t'))
         .join('\n');
       const copied = await writeClipboard(tsv);
       if (copied) {
