@@ -206,7 +206,9 @@
       "for_tmin_explosive": "For TMIN Explosive Power",
       "for_tavg_explosive": "For TAVG Explosive Power",
       "for_tmax_explosive": "For TMAX Explosive Power",
-      "leave_blank_avg": "Leave blank to use calculated Avg"
+      "leave_blank_avg": "Leave blank to use calculated Avg",
+      "running_mean_days": "Consecutive Days of Running Mean",
+      "running_mean_what": "Running Mean for What"
     },
     "multi_station": {
       "search_conditions": "Multiple Stations Search Conditions",
@@ -349,7 +351,9 @@
       "min_single_month_avg_tmax": "Min single month avg TMAX",
       "max_single_month_avg_tmin": "Max single month avg TMIN",
       "max_single_month_avg_tavg": "Max single month avg TAVG",
-      "max_single_month_avg_tmax": "Max single month avg TMAX"
+      "max_single_month_avg_tmax": "Max single month avg TMAX",
+      "running_mean_label": "Running Mean:",
+      "running_mean": "Running Mean"
     },
     "messages": {
       "copied_to_clipboard": "Copied to clipboard!",
@@ -535,7 +539,9 @@
       "for_tmin_explosive": "用于计算夜温爆发力",
       "for_tavg_explosive": "用于计算均温爆发力",
       "for_tmax_explosive": "用于计算昼温爆发力",
-      "leave_blank_avg": "有准确数据才填写"
+      "leave_blank_avg": "有准确数据才填写",
+      "running_mean_days": "滑动平均连续天数",
+      "running_mean_what": "滑动平均日温类型"
     },
     "multi_station": {
       "search_conditions": "多站筛选",
@@ -676,7 +682,9 @@
       "min_single_month_avg_tmax": "单月: 最低昼温平均",
       "max_single_month_avg_tmin": "单月: 最高夜温平均",
       "max_single_month_avg_tavg": "单月: 最高月均温",
-      "max_single_month_avg_tmax": "单月: 最高昼温平均"
+      "max_single_month_avg_tmax": "单月: 最高昼温平均",
+      "running_mean_label": "滑动平均:",
+      "running_mean": "滑动平均"
     },
     "messages": {
       "copied_to_clipboard": "已复制到剪贴板!",

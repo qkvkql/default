@@ -105,6 +105,16 @@ function validateValidTemperatureRange() {
     return lowInput.reportValidity() && highInput.reportValidity();
 }
 
+function validateRunningMeanDays() {
+    const input = document.getElementById('runningMeanDays');
+    if (!input) return true;
+    const raw = input.value.trim();
+    const parsed = Number(raw);
+    const isValid = raw !== '' && Number.isInteger(parsed) && parsed >= 1;
+    input.setCustomValidity(isValid ? '' : 'Consecutive Days of Running Mean must be an integer >= 1.');
+    return input.reportValidity();
+}
+
 function openDateDetails(type, value, specificStationId = null) {
     if (!validateValidTemperatureRange()) return;
     const stationId = specificStationId || document.getElementById('stationId').value;
@@ -1110,7 +1120,7 @@ function sortMultiStatTable(column) {
         const isValue = column.startsWith('stat-value:');
         const metric = isValue ? column.slice('stat-value:'.length) : '';
         multiStatSortDir = isValue
-            ? (metric.startsWith('min_') || (['period_avg_tmin', 'period_avg_tmax'].includes(metric) && rawMultiStatSeason === 'winter') ? 'asc' : 'desc')
+            ? (metric.startsWith('min_') || (['period_avg_tmin', 'period_avg_tmax', 'running_mean'].includes(metric) && rawMultiStatSeason === 'winter') ? 'asc' : 'desc')
             : (['dist', 'lat', 'lon', 'elev'].includes(column) ? 'desc' : 'asc');
     }
     renderMultiStatTable();
@@ -1150,6 +1160,12 @@ function decorateMultiStatOptions() {
             option.textContent = `${option.dataset.baseLabel} (BD)`;
             return;
         }
+        if (option.value === 'running_mean') {
+            option.dataset.baseLabel = option.dataset.baseLabel || option.textContent.trim();
+            option.dataset.alias = 'RM';
+            option.textContent = `${option.dataset.baseLabel} (RM)`;
+            return;
+        }
         if (option.value === 'period_avg_tmin_threshold_days' || option.value === 'period_avg_tmax_threshold_days') {
             option.dataset.baseLabel = option.dataset.baseLabel || option.textContent.trim();
             option.dataset.alias = getMultiStatAlias(option.value);
@@ -1177,6 +1193,7 @@ function getMultiStatAlias(metric, seasonMode = null) {
     if (metric === 'ltfi_total') return 'LTFI-Total';
     if (metric === 'ltfi_avg') return 'LTFI-Avg';
     if (metric === 'boundary_date') return 'BD';
+    if (metric === 'running_mean') return 'RM';
     if (metric === 'period_avg_tmin_threshold_days') return 'SA_NTH';
     if (metric === 'period_avg_tmax_threshold_days') return 'SA_XTH';
     if (metric === 'period_avg_tmin') {
@@ -1279,6 +1296,10 @@ function renderMultiStatTable() {
                 datesCell = `(${result.period_count.used}/${result.period_count.total})`;
             } else if (metric === 'boundary_date' && result.boundary_detail) {
                 datesCell = escapeHtml(result.boundary_detail);
+            } else if (metric === 'running_mean' && result.ranges?.length) {
+                datesCell = result.ranges.map(({ start, end }) => (
+                    start === end ? start : `${start} ${CONSECUTIVE_RANGE_TO} ${end}`
+                )).join(', ');
             } else if (metric.startsWith('consecutive_days_') && result.streaks?.length) {
                 datesCell = result.streaks.map(({ start, end, boundary_missing }) => {
                     const boundaryWarning = boundary_missing ? ' <span style="color:#dc3545">❓</span>' : '';
@@ -1413,6 +1434,7 @@ function getMultiStatsColumnVSubset() {
 async function calcMultiStats() {
     if (!validateDateRange()) return;
     if (!validateValidTemperatureRange()) return;
+    if (!validateRunningMeanDays()) return;
     let stationsForStats = currentMultiStations.slice();
     if (multiStatsColumnVBounds && document.getElementById('multiStatsColumnVFilterEnabled')?.checked) {
         stationsForStats = (multiStatsColumnVSubsetRows || []).map(row => ({ id: row.id, dist: row.dist }));
@@ -1430,7 +1452,7 @@ async function calcMultiStats() {
 
     const selectedMetric = document.getElementById('multiStatSelect').value;
     multiStatSortCol = `stat-value:${selectedMetric}`;
-    multiStatSortDir = selectedMetric.startsWith('min_') || (['period_avg_tmin', 'period_avg_tmax'].includes(selectedMetric) && rawMultiStatSeason === 'winter') ? 'asc' : 'desc';
+    multiStatSortDir = selectedMetric.startsWith('min_') || (['period_avg_tmin', 'period_avg_tmax', 'running_mean'].includes(selectedMetric) && rawMultiStatSeason === 'winter') ? 'asc' : 'desc';
 
     const timerSpan = document.getElementById('multiStatTimer');
     const startTime = Date.now();
@@ -1472,6 +1494,9 @@ async function calcMultiStats() {
         boundary_date_operator: document.getElementById('boundaryDateOperator').value,
         boundary_date_threshold: document.getElementById('boundaryDateThreshold').value,
         ...getValidTemperatureRangeParams(),
+        running_mean_days: document.getElementById('runningMeanDays')?.value || '30',
+        running_mean_what: document.getElementById('runningMeanWhat')?.value || 'avg',
+        season: seasonMode,
         calculate_all_options: document.getElementById('calculateAllMultiStats').checked,
     };
 
@@ -1642,6 +1667,7 @@ async function fetchData(keepSort = false, options = {}) {
     const shouldUpdateMultiStations = Boolean(options.updateMultiStations);
     if (!validateDateRange()) return;
     if (!validateValidTemperatureRange()) return;
+    if (!validateRunningMeanDays()) return;
     const loading = document.getElementById('loading');
     const sortingLoading = document.getElementById('sortingLoading');
     const multiStationLoading = document.getElementById('multiStationLoading');
@@ -1732,6 +1758,8 @@ async function fetchData(keepSort = false, options = {}) {
         custom_avg_tmin: document.getElementById('customAvgTmin').value,
         custom_avg_tavg: document.getElementById('customAvgTavg').value,
         custom_avg_tmax: document.getElementById('customAvgTmax').value,
+        running_mean_days: document.getElementById('runningMeanDays')?.value || '30',
+        running_mean_what: document.getElementById('runningMeanWhat')?.value || 'avg',
 
         // Safe getters for advanced params
         center_mode: document.querySelector('input[name="centerMode"]:checked')?.value || 'station',
@@ -1797,6 +1825,23 @@ async function fetchData(keepSort = false, options = {}) {
         updateStatRow('tmax', result.stats.TMAX);
         document.getElementById('globalBoundaryDateV').textContent = result.boundary_date?.md || '-';
         document.getElementById('globalBoundaryDateDP').textContent = result.boundary_date?.detail || '-';
+        const runningMeanEl = document.getElementById('globalRunningMeanValue');
+        if (runningMeanEl) {
+            const runningMean = result.running_mean;
+            const runningMeanVal = runningMean && typeof runningMean === 'object' ? runningMean.val : runningMean;
+            const runningMeanRanges = runningMean && typeof runningMean === 'object' && Array.isArray(runningMean.ranges)
+                ? runningMean.ranges : [];
+            if (runningMeanVal === undefined || runningMeanVal === null || runningMeanVal === '-') {
+                runningMeanEl.textContent = '-';
+                runningMeanEl.classList.remove('copyable');
+            } else {
+                const rangeText = runningMeanRanges.map(({ start, end }) => (
+                    start === end ? start : `${start} ${CONSECUTIVE_RANGE_TO} ${end}`
+                )).join(', ');
+                runningMeanEl.textContent = rangeText ? `${runningMeanVal} (${rangeText})` : String(runningMeanVal);
+                runningMeanEl.classList.add('copyable');
+            }
+        }
         const advancedStats = result.advanced_stats || {};
         const advancedBox = document.getElementById('advancedSeasonStats');
         const advancedTitle = document.getElementById('advancedSeasonStatsTitle');

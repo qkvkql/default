@@ -21,6 +21,7 @@ import calendar
 import uuid
 import time
 from pathlib import Path
+from decimal import Decimal, ROUND_HALF_UP
 import shapely
 from shapely.geometry import Polygon, Point
 from shapely.ops import unary_union
@@ -507,6 +508,83 @@ def calculate_advanced_seasonal_stats(records, season, hemisphere, period_mode,
     else:
         result['score'] = '-'
     return result
+
+def calculate_running_mean(records, season, consecutive_days=30, running_mean_what='avg'):
+    """Calculate lowest (winter) or highest (summer) strict consecutive N-day mean.
+
+    Uses ``records`` clipped to the selected date range (without Month Focus).
+    Windows with missing calendar days are skipped, and the winning mean is
+    rounded half-up to 2 decimal places using exact ``Decimal`` arithmetic.
+    Returns ``{'val': str, 'ranges': [{'start': str, 'end': str}, ...]}``.
+    """
+    empty = {'val': '-', 'ranges': []}
+    if records is None or records.empty:
+        return empty
+    try:
+        window_days = int(consecutive_days)
+    except (TypeError, ValueError):
+        window_days = 30
+    if window_days < 1:
+        window_days = 30
+
+    element_map = {'min': 'TMIN', 'max': 'TMAX', 'avg': 'TAVG'}
+    element = element_map.get(str(running_mean_what).lower(), 'TAVG')
+    sub = records.loc[records['ELEMENT'] == element, ['DATE', 'DATA_VALUE']].dropna(subset=['DATE', 'DATA_VALUE']).copy()
+    if len(sub) < window_days:
+        return empty
+
+    sub['DATE'] = sub['DATE'].dt.normalize()
+    sub = sub.drop_duplicates(subset=['DATE'], keep='first').sort_values('DATE').reset_index(drop=True)
+    if len(sub) < window_days:
+        return empty
+
+    is_winter = season == 'winter'
+    groups = sub['DATE'].diff().ne(pd.Timedelta(days=1)).cumsum()
+    best_float_sum = None
+    kept_runs = []
+
+    for _, run in sub.groupby(groups, sort=False):
+        values = run['DATA_VALUE'].to_numpy(dtype=float)
+        if len(values) < window_days:
+            continue
+        dates = run['DATE'].dt.strftime('%Y-%m-%d').to_numpy()
+        cumsum = np.empty(len(values) + 1, dtype=float)
+        cumsum[0] = 0.0
+        np.cumsum(values, out=cumsum[1:])
+        window_sums = cumsum[window_days:] - cumsum[:-window_days]
+        run_best = float(window_sums.min() if is_winter else window_sums.max())
+        tol = max(1e-7, abs(run_best) * 1e-9)
+
+        if best_float_sum is None:
+            best_float_sum = run_best
+            kept_runs = [(values, dates, window_sums)]
+        elif (is_winter and run_best < best_float_sum - tol) or (not is_winter and run_best > best_float_sum + tol):
+            best_float_sum = run_best
+            kept_runs = [(values, dates, window_sums)]
+        elif abs(run_best - best_float_sum) <= max(tol, abs(best_float_sum) * 1e-9):
+            best_float_sum = min(best_float_sum, run_best) if is_winter else max(best_float_sum, run_best)
+            kept_runs.append((values, dates, window_sums))
+
+    if not kept_runs:
+        return empty
+
+    final_tol = max(1e-7, abs(best_float_sum) * 1e-9)
+    candidates = []
+    for values, dates, window_sums in kept_runs:
+        for idx in np.flatnonzero(np.abs(window_sums - best_float_sum) <= final_tol):
+            window_values = values[idx:idx + window_days]
+            exact_mean = sum((Decimal(str(v)) for v in window_values), Decimal(0)) / Decimal(window_days)
+            candidates.append((exact_mean, str(dates[idx]), str(dates[idx + window_days - 1])))
+
+    chosen_mean = min(c[0] for c in candidates) if is_winter else max(c[0] for c in candidates)
+    rounded = chosen_mean.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if rounded == 0:
+        rounded = Decimal('0.00')
+    ranges = sorted(
+        [{'start': start, 'end': end} for mean, start, end in candidates if mean == chosen_mean],
+        key=lambda item: (item['start'], item['end'])
+    )
+    return {'val': f"{rounded:.2f}", 'ranges': ranges}
 
 def fetch_and_clean_data(source, station_id, start_date, end_date,
                          valid_temperature_range=None, xlsx_dataset_id=_USE_REQUEST_CONTEXT,
@@ -1464,6 +1542,12 @@ def get_data():
             cold_hot_month, min_valid_core_days
         )
 
+        running_mean = calculate_running_mean(
+            advanced_df, season_selection,
+            req.get('running_mean_days', 30),
+            req.get('running_mean_what', 'avg')
+        )
+
         # Refactor: Pivot for Record List (One row per Date)
         # We always fetch TMIN, TAVG, TMAX now for the list, ignoring separate element filters for display
         records_df = df[df['ELEMENT'].isin(['TMIN', 'TAVG', 'TMAX'])].copy()
@@ -1700,6 +1784,7 @@ def get_data():
             'monthly_list': monthly_list,
             'multi_stations': multi_stations,
             'boundary_date': boundary_date_result,
+            'running_mean': running_mean,
             'advanced_stats': advanced_stats,
             'season': season_selection
         }
@@ -1729,7 +1814,7 @@ def get_multi_stats():
             'min_tmin', 'min_tavg', 'min_tmax', 'max_tmin', 'max_tavg', 'max_tmax',
             'avg_tmin', 'avg_tavg', 'avg_tmax', 'period_avg_tmin', 'period_avg_tmax',
             'period_avg_tmin_threshold_days', 'period_avg_tmax_threshold_days',
-            'ltfi_total', 'ltfi_avg', 'boundary_date',
+            'ltfi_total', 'ltfi_avg', 'boundary_date', 'running_mean',
             'seasonal_score',
             'max_days_tmin', 'max_days_tavg', 'max_days_tmax',
             'consecutive_days_tmin', 'consecutive_days_tavg', 'consecutive_days_tmax',
@@ -1753,7 +1838,10 @@ def get_multi_stats():
             gsod_access_method = 'api'
         month_filter, day_filter, period_mode = req.get('month_filter'), req.get('day_filter', '0'), req.get('period')
         hemisphere = req.get('hemisphere', 'north')
-        season_name = get_period_season_name(period_mode, hemisphere)
+        season_name = req.get('season') if req.get('season') in ('winter', 'summer') else get_period_season_name(period_mode, hemisphere)
+        running_mean_days = req.get('running_mean_days', 30)
+        running_mean_what = req.get('running_mean_what', 'avg')
+        running_mean_to_str = get_translation('params.to')
         try:
             if not start_date or not end_date:
                 raise ValueError('Both range boundaries are required for expected-day count')
@@ -1860,6 +1948,21 @@ def get_multi_stats():
                     cold_hot_month, min_valid_core_days
                 )
                 val = advanced_stats['score']
+            elif metric == 'running_mean':
+                rm_data = score_data if score_data is not None else data
+                full_frame = pd.concat([rm_data[element] for element in ('TMIN', 'TAVG', 'TMAX')], ignore_index=True)
+                rm_result = calculate_running_mean(
+                    full_frame, season_name,
+                    running_mean_days, running_mean_what
+                )
+                return {
+                    'val': rm_result['val'],
+                    'dates': [
+                        r['start'] if r['start'] == r['end'] else f"{r['start']} {running_mean_to_str} {r['end']}"
+                        for r in rm_result['ranges']
+                    ],
+                    'ranges': rm_result['ranges'],
+                }
             elif metric in ('ltfi_total', 'ltfi_avg'):
                 sub = data['TMIN']
                 period_ltfis = []
@@ -2114,6 +2217,9 @@ def get_multi_stats():
                         if day_filter and day_filter != '0': df = df[df['DATE'].dt.day == int(day_filter)]
                 if df.empty:
                     stats = empty_stats
+                    if 'running_mean' in metric_order:
+                        score_data = {elem: range_df[range_df['ELEMENT'] == elem] for elem in ('TMIN', 'TAVG', 'TMAX')}
+                        stats['running_mean'] = calculate_metric('running_mean', {}, score_data=score_data)
                     if 'seasonal_score' in metric_order:
                         score_data = {elem: range_df[range_df['ELEMENT'] == elem] for elem in ('TMIN', 'TAVG', 'TMAX')}
                         stats['seasonal_score'] = calculate_metric('seasonal_score', {}, score_data=score_data)

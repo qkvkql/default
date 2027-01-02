@@ -352,6 +352,18 @@
                                 <input type="number" id="customAvgTmax"
                                     placeholder="{{ t('thresholds.leave_blank_avg') }}">
                             </div>
+                            <div class="thresh-box">
+                                <strong>{{ t('thresholds.running_mean_days') }}</strong>
+                                <input type="number" id="runningMeanDays" min="1" step="1" value="30" required>
+                            </div>
+                            <div class="thresh-box">
+                                <strong>{{ t('thresholds.running_mean_what') }}</strong>
+                                <select id="runningMeanWhat">
+                                    <option value="min">min</option>
+                                    <option value="max">max</option>
+                                    <option value="avg" selected>avg</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -667,6 +679,10 @@
                 &nbsp;V: <span id="globalBoundaryDateV">-</span>
                 &nbsp;DP: <span id="globalBoundaryDateDP">-</span>
             </div>
+            <div id="globalRunningMeanResult" style="margin-top:10px; padding:10px 12px; background:#f8f9fa; border-radius:5px;">
+                <strong>{{ t('statistics.running_mean_label') }}</strong>
+                &nbsp;<span id="globalRunningMeanValue">-</span>
+            </div>
             <div id="advancedSeasonStats" data-cold-title="{{ t('advanced_stats.cold_title') }}" data-hot-title="{{ t('advanced_stats.hot_title') }}" style="margin-top:10px; padding:10px 12px; background:#f8f9fa; border-radius:5px;">
                 <strong id="advancedSeasonStatsTitle">{{ t('advanced_stats.cold_title') }}</strong>
                 {% for key in ['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'score'] %}
@@ -952,6 +968,7 @@
                                     <option value="ltfi_avg">LTFI-Avg</option>
                                     <option value="seasonal_score" data-cold-label="{{ t('advanced_stats.cold_score') }}" data-hot-label="{{ t('advanced_stats.hot_score') }}">{{ t('advanced_stats.cold_score') }}</option>
                                     <option value="boundary_date">Boundary date</option>
+                                    <option value="running_mean">{{ t('statistics.running_mean') }}</option>
                                     <option value="max_days_tmin">{{ t('statistics.max_days_tmin') }}</option>
                                     <option value="max_days_tavg">{{ t('statistics.max_days_tavg') }}</option>
                                     <option value="max_days_tmax">{{ t('statistics.max_days_tmax') }}</option>
